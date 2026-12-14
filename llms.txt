@@ -1,7 +1,7 @@
 # agent-connector
 
-Run `npx @ken-jo/agent-connector@latest manager` for Harness Manager inventory,
-MCP settings, diagnostics and usage. Run `npx @ken-jo/agent-connector@latest vault`
+Run `npx https://github.com/ken-jo/agent-connector/releases/download/v0.9.0/ken-jo-agent-connector-0.9.0.tgz manager` for Harness Manager inventory,
+MCP settings, diagnostics and usage. Run `npx https://github.com/ken-jo/agent-connector/releases/download/v0.9.0/ken-jo-agent-connector-0.9.0.tgz vault`
 for private key entry and one-time approvals in Agent Vault.
 The stdio commands are `manager-mcp` and
 `vault-mcp`. See docs/LOCAL-MANAGER.md. Public pages use sample data.

@@ -9,13 +9,13 @@ and work without an SDK project. You can use either on its own.
 With Node.js and npm installed, choose one command and run it in your own terminal.
 
 ```sh
-npx @ken-jo/agent-connector@latest manager
-npx @ken-jo/agent-connector@latest vault
+npx https://github.com/ken-jo/agent-connector/releases/download/v0.9.0/ken-jo-agent-connector-0.9.0.tgz manager
+npx https://github.com/ken-jo/agent-connector/releases/download/v0.9.0/ken-jo-agent-connector-0.9.0.tgz vault
 ```
 
 Keep the terminal open while using the local app. Stop it with Ctrl+C.
 The examples below use a source checkout. For the same CLI commands with npm,
-replace `node dist/cli.js` with `npx @ken-jo/agent-connector@latest`.
+replace `node dist/cli.js` with `npx https://github.com/ken-jo/agent-connector/releases/download/v0.9.0/ken-jo-agent-connector-0.9.0.tgz`.
 
 ## Start from source
 

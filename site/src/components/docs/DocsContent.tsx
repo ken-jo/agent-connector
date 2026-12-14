@@ -1,3 +1,4 @@
+import { localLaunch } from "@/local-launch";
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -4772,7 +4773,7 @@ function LocalSetup({ page }: { page: "manager" | "vault" }) {
     <>
       <H3 id={page + "-npm"}>Start with npm</H3>
       <CodeBlock language="bash" filename="terminal"
-        code={`npx @ken-jo/agent-connector@latest ${page}`} />
+        code={localLaunch(page)} />
       <P>Keep the terminal open while using the app. Stop it with Ctrl+C.</P>
       <H3 id={page + "-build"}>Start from a local build</H3>
       <P>
