@@ -1,8 +1,10 @@
+import { cpSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 export default defineConfig({
   entry: {
     index: "src/index.ts",
+    "vault/terminal": "src/vault/terminal.ts",
     cli: "src/cli/index.ts",
     "cli/sdk": "src/cli/sdk.ts",
     "runtime/index": "src/runtime/index.ts",
@@ -14,6 +16,11 @@ export default defineConfig({
   platform: "node",
   dts: true,
   clean: true,
+  async onSuccess() {
+    for (const area of ["local", "manager", "vault"]) {
+      cpSync(`src/${area}/ui`, `dist/${area}/ui`, { recursive: true });
+    }
+  },
   sourcemap: true,
   // Keep the dependency tree external; the home install resolves them.
   // gpt-tokenizer is heavy — keep it external and lazy-required at runtime.

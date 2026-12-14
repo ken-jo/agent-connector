@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 — 2026-12-14
+
+### Added
+
+- Harness Manager compares local MCP registrations, skills, hooks and usage across hosts. The local dashboard previews changes to supported MCP server switches. Its read-only MCP server lets an agent inspect workspace summaries.
+- Agent Vault accepts private key input through a local window or terminal and stores values in the OS credential store. Users can set expiry dates, tag entries, record scopes, rotate keys, review activity, share aliases per session and approve individual Brave Search requests.
+- The SDK supports approval, selection, confirmation and private input with host-specific capabilities. The [interaction guide](docs/INTERACTIONS.md) documents available surfaces and verification limits.
+
+### Changed
+
+- The website separates user workflows from developer guides and highlights 29 hosts. Manager and Vault use the same navigation and visual language.
+- Updated host adapters and installation checks, including desktop and IDE integrations. Devin Desktop retains the Windsurf configuration identifier.
+
 ## 0.8.0 — 2026-09-11
 
 A connector can now declare the OAuth 2.0 providers its server talks to: the

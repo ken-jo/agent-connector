@@ -5,7 +5,7 @@
  */
 
 export const DEFAULT_DESCRIPTION =
-  "Build your MCP server once and ship it to 42 agent hosts. defineConnector() renders each host's native config, hooks, commands, skills, subagents and memory; the branded package installs itself with one command and reports per-tool token telemetry.";
+  "Manage local tools, API keys and token usage. Build one connector and compare MCP, hook and skill support across 29 featured hosts.";
 
 /** Set (or update) the document's <meta name="description"> content. */
 export function setMetaDescription(content: string) {

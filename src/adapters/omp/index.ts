@@ -152,6 +152,8 @@ export class OMPAdapter extends BaseAdapter implements Adapter {
     // No session_start context-injection surface upstream.
     canInjectSessionContext: false,
     // OMP registers stdio and remote (streamable http + sse) MCP servers.
+    privateInputDriver: "omp",
+    interactionDriver: "omp",
     transports: ["stdio", "sse", "http"],
     // Action surface: each declared action becomes a user-invokable slash
     // command registered INSIDE the generated plugin module (pi.registerCommand),

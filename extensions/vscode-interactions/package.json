@@ -1,0 +1,69 @@
+{
+  "name": "agent-connector-interactions",
+  "displayName": "Agent Connector Interactions",
+  "description": "Choose public preferences in native dialogs and save keys privately in Agent Vault.",
+  "publisher": "ken-jo",
+  "version": "0.3.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/ken-jo/agent-connector.git", "directory": "extensions/vscode-interactions" },
+  "engines": { "vscode": "^1.90.0" },
+  "extensionKind": ["ui"],
+  "main": "./dist/extension.cjs",
+  "categories": ["Other"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "scripts": {
+    "build": "node build.mjs",
+    "vscode:prepublish": "npm run build",
+    "test": "npm run build && node --test test.mjs"
+  },
+  "contributes": {
+    "languageModelTools": [
+      {
+        "name": "agentConnector_preference",
+        "toolReferenceName": "agentPreference",
+        "displayName": "Agent Connector Preference",
+        "canBeReferencedInPrompt": true,
+        "userDescription": "Answer a public preference in a native dialog. This never authorizes an operation.",
+        "modelDescription": "Ask for a public preference using a native dialog. Select requires 2 to 10 public choices. Use confirm for yes/no or approve for accepting a suggested preference once. Never ask for sensitive data, permissions, authorization or consent to execute operations. The answer only describes a preference.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "enum": ["approve", "confirm", "select"] },
+            "message": { "type": "string", "minLength": 1, "maxLength": 240, "description": "Short, public preference question in plain text." },
+            "choices": { "type": "array", "minItems": 2, "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64 } }
+          },
+          "required": ["kind", "message"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agentConnector_vaultSave",
+        "toolReferenceName": "agentVaultSave",
+        "displayName": "Agent Vault Private Save",
+        "canBeReferencedInPrompt": true,
+        "userDescription": "Open a private password field in this window. Only the save status is returned.",
+        "modelDescription": "Only when the user asks to save a new API key, open a local masked field. Provide a public alias and service only. Never include the actual key or ask for it in chat. This grants no access to stored values.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "alias": { "type": "string", "minLength": 1, "maxLength": 96, "description": "Public label, such as work-api." },
+            "provider": { "type": "string", "enum": ["generic", "brave-search"] }
+          },
+          "required": ["alias", "provider"],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "commands": [
+      { "command": "agentConnector.approve", "category": "Agent Connector", "title": "Try Approval" },
+      { "command": "agentConnector.select", "category": "Agent Connector", "title": "Try Selection" },
+      { "command": "agentConnector.confirm", "category": "Agent Connector", "title": "Try Confirmation" },
+      { "command": "agentConnector.managerStart", "category": "Agent Connector", "title": "Receive Local Preferences" },
+      { "command": "agentConnector.managerStop", "category": "Agent Connector", "title": "Stop Receiving Local Preferences" },
+      { "command": "agentConnector.vaultAdd", "category": "Agent Vault", "title": "Add Key" },
+      { "command": "agentConnector.vaultStart", "category": "Agent Vault", "title": "Receive Local Save Requests" },
+      { "command": "agentConnector.vaultStop", "category": "Agent Vault", "title": "Stop Receiving Save Requests" }
+    ]
+  }
+}

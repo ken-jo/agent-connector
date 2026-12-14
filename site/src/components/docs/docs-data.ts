@@ -4,7 +4,7 @@
  *
  * The docs fork into three route-level tracks: /docs/guides for neutral
  * beginner-oriented concepts, /docs/dev for MCP package authors, and /docs/user
- * for connector-free agent-host usage. Each track owns its own sidebar nav,
+ * for local management, Agent Vault and usage reports. Each track owns its own sidebar nav,
  * pager order, and home page; /docs itself is the chooser.
  *
  * IMPORTANT: this module MUST stay import-free — the prerender step
@@ -153,9 +153,16 @@ export const tracks: Record<TrackId, TrackDef> = {
     basePath: "/docs/user",
     groups: [
       {
-        title: "Track your agent-host usage",
+        title: "Manage this computer",
         items: [
           { id: "overview", label: "Overview & quick start" },
+          { id: "manager", label: "Harness Manager & MCP" },
+          { id: "vault", label: "Agent Vault & approvals" },
+        ],
+      },
+      {
+        title: "Track your agent-host usage",
+        items: [
           { id: "usage", label: "Reports & leaderboards" },
           { id: "coverage-confidence", label: "Coverage & confidence" },
         ],
@@ -266,13 +273,13 @@ export const legacyHashRedirects: Record<string, string> = {
 /** Per-section <meta name="description"> copy (for /docs/<track>/:section deep links). */
 export const sectionDescription: Record<string, string> = {
   introduction:
-    "The MCP-developer track. Write your MCP server + hooks once with defineConnector, ship a branded MCP package/bin, and deploy natively across 42 agent hosts with default local-first per-tool telemetry for your own wrapped server. Agent users author nothing — their connector-free `agent-connector usage` track is separate.",
+    "The MCP-developer track. Write your MCP server + hooks once with defineConnector, ship a branded MCP package/bin, and deploy natively across 48 agent hosts with default local-first per-tool telemetry for your own wrapped server. Agent users author nothing — their connector-free `agent-connector usage` track is separate.",
   "mcp-beginner":
     "A beginner guide for developers new to agent-connector: MCP architecture and protocol terms, how agent-connector maps servers, hooks, HUD/statusline, actions, commands, skills, subagents, and memory into host CLIs, plus first-host verification and safety checks.",
   "publish-mcp-server":
-    "How to publish an MCP server so its users install it into Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf, Zed and the rest of 42 agent hosts with one command: add @ken-jo/agent-connector, declare the server once with defineConnector(), ship a branded bin, and let the CLI render each host's native config, hooks, skills and plugin bundle.",
+    "How to publish an MCP server so its users install it into Claude Code, Codex, Cursor, Copilot, Gemini CLI, Devin Desktop, Zed and the rest of 48 agent hosts with one command: add @ken-jo/agent-connector, declare the server once with defineConnector(), ship a branded bin, and let the CLI render each host's native config, hooks, skills and plugin bundle.",
   "ucp-mcp-server":
-    "Hands-on tutorial: wrap a UCP-compliant MCP server (Universal Commerce Protocol — here Shopify's public Global Catalog endpoint) in an agent-connector package and install it into Claude Code, Codex, Cursor, Gemini CLI, Windsurf, Zed and every other detected agent host with one command. Six steps with the exact files, commands and the output you should see.",
+    "Hands-on tutorial: wrap a UCP-compliant MCP server (Universal Commerce Protocol — here Shopify's public Global Catalog endpoint) in an agent-connector package and install it into Claude Code, Codex, Cursor, Gemini CLI, Devin Desktop, Zed and every other detected agent host with one command. Six steps with the exact files, commands and the output you should see.",
   "beginner-demo-lab":
     "A copy-paste beginner lab for building one demo MCP server, running a smoke-test script, opening MCP Inspector, customizing tool data, adding agent-connector statusline/actions, and capturing docs-ready demo screenshots.",
   "first-mcp-server":
@@ -300,7 +307,11 @@ export const sectionDescription: Record<string, string> = {
   "quick-start":
     "MCP developers: depend on agent-connector, write defineConnector, run audit, then ship a branded MCP package/bin to deploy everywhere — verify with doctor, heal with upgrade, and reverse with uninstall.",
   overview:
-    "Agent users: run `npx @ken-jo/agent-connector usage report` with zero setup — no defineConnector, no config file, no install — to see the token usage of the agent hosts you already use, aggregated by CLI, model, project, session, or day.",
+    "Inspect local agent hosts, manage key access in Agent Vault, or run a connector-free usage report grouped by host, model, project, session or day.",
+  manager:
+    "Open the local Harness Manager dashboard to compare MCP servers, skills, hooks and usage. Configure manager-mcp for read-only queries from your agent.",
+  vault:
+    "Save API keys through the local Agent Vault window, share aliases with a vault-mcp session and approve one Brave Search query at a time.",
   "coverage-confidence":
     "Local usage readers report host-logged exact counts; a few are host-estimated (labeled in the CONFIDENCE column, e.g. Kiro char/4). Five synced platforms (cursor, antigravity, antigravity-cli, trae, warp) are reported as skipped — requires sync — unless a local cache already exists.",
   "embed-cli":
@@ -314,7 +325,7 @@ export const sectionDescription: Record<string, string> = {
   "hooks-guide":
     "The precise, visible cross-platform hook map: 13 canonical events × every host, grouped by paradigm, with per-platform native names, capabilities, and a claude-code vs kilo-cli side-by-side. Hooks are the surface that varies most across platforms.",
   surfaces:
-    "Slash commands, Agent Skills, and subagents as content-only files — pure file writers rendered per platform. Plus memory: standing guidance written into the memory/rules file each host actually reads — a marker-fenced, hash-stamped managed block on AGENTS.md hosts, and host-native exception files such as CLAUDE.md (Claude Code), GEMINI.md (Gemini CLI), .clinerules/agent-connector.md (Cline; project DIRECTORY form, user ~/Documents/Cline/Rules — skip-warns when .clinerules is a single FILE), .amazonq/rules (Amazon Q), .continue/rules with `alwaysApply: true` (Continue), and .windsurf/rules with `trigger: always_on` (Windsurf). Plus two runtime-dispatched handler surfaces beyond the content writers — a singular `statusline` (a HUD render(ctx) handler with options; emitted for claude-code and antigravity-cli (top-level statusLine) and qwen-code (nested ui.statusLine), other hosts skip-warn) and `actions` (user-invokable run(ctx) handlers with label/icon/placement/confirm metadata dispatched by `agent-connector action`; host affordance emitters now ship for droid, hermes, kiro, omp, openclaw, pi, warp, and zed (plus the nemoclaw fork, which inherits openclaw's emitter), other hosts skip-warn).",
+    "Slash commands, Agent Skills, and subagents as content-only files — pure file writers rendered per platform. Plus memory: standing guidance written into the memory/rules file each host actually reads — a marker-fenced, hash-stamped managed block on AGENTS.md hosts, and host-native exception files such as CLAUDE.md (Claude Code), GEMINI.md (Gemini CLI), .clinerules/agent-connector.md (Cline; project DIRECTORY form, user ~/Documents/Cline/Rules — skip-warns when .clinerules is a single FILE), .amazonq/rules (Amazon Q), .continue/rules with `alwaysApply: true` (Continue), and .windsurf/rules with `trigger: always_on` (Windsurf). Plus two runtime-dispatched handler surfaces beyond the content writers — a singular `statusline` (a HUD render(ctx) handler with options; available on claude-code, antigravity-cli, droid, qoder-cli and qwen-code) and `actions` (user-invokable run(ctx) handlers with label/icon/placement/confirm metadata dispatched by `agent-connector action`; host affordance emitters now ship for droid, hermes, kiro, omp, openclaw, pi, warp, and zed (plus the nemoclaw fork, which inherits openclaw's emitter), other hosts skip-warn).",
   packaging:
     "Two ways to ship: direct config-write (--method direct) or the host's own marketplace/plugin flow (--method marketplace). Marketplace is officially DRIVEN end-to-end for 11 hosts across 3 driver shapes — CATALOG (Claude Code, Codex, GitHub Copilot CLI, Droid), DIRECT install-by-path (Antigravity, Gemini CLI, Qwen Code), and NPM-LOCAL file:// config entry (OpenCode, Kilo, Kilo CLI). Your branded `install --method marketplace` stages the bundle, registers a local marketplace where the host has one, and runs the host's plugin-install verb; double-install-guarded, doctor-checked, reversible with `uninstall --method auto`. Claude Code / Codex / GitHub Copilot CLI / OpenCode / Kilo / Antigravity are live-verified (Copilot CLI on macOS; the rest across Linux, native Windows, and macOS (opencode npm-local on Linux+Windows; claude/codex/agy on all three); Gemini CLI is LEGACY (sunsetting toward Antigravity — driver kept, Linux/macOS-verified, degrades to an actionable warn on gemini >=0.41's folder-trust gate); Droid + Qwen ship the driver pending a live host. For non-drivable hosts, the framework `package` command (`npx @ken-jo/agent-connector package --connector ...`) emits any of 9 marketplace/extension formats (default `agent-plugin` — the portable Agent Plugins 1.0.0 package that is the single source of truth for Codex, GitHub Copilot CLI, VS Code / JetBrains Copilot, Kiro and Hermes) — each with its manifest + the exact manual install command. Every bundle keeps the telemetry serve-wrapper + home-bin hooks, so a marketplace-installed connector still reports per-tool tokens.",
   usage:
@@ -766,7 +777,7 @@ export const paradigmRows: {
     id: "mcp-only",
     label: "mcp-only",
     description:
-      "No hook layer; only the MCP server is installed and hooks are reported unavailable for that host.",
+      "These adapters skip lifecycle hooks. MCP registration, supported transports and content features vary by host.",
   },
 ];
 
@@ -917,13 +928,37 @@ export const memoryTargetRows: {
   note: string;
 }[] = [
   {
-    host: "33 AGENTS.md adopter hosts",
+    host: "AGENTS.md adopters",
     project:
       "<projectDir>/AGENTS.md — exclusive/first-match readers are probed so the block lands where the host actually reads (zed's nine-candidate first-match, warp's WARP.md priority, hermes' .hermes.md, opencode's CLAUDE.md fallback, codex's AGENTS.override.md; openclaw → its agent workspace)",
     user:
       "the host's documented global memory file: AGENTS.md where one exists (e.g. ~/.codex/AGENTS.md, ~/.config/zed/AGENTS.md, ~/.config/amp/AGENTS.md, ~/.factory/AGENTS.md), else the host's own file (~/.qwen/QWEN.md, goose .goosehints, ~/.copilot/copilot-instructions.md, kilo/roo/kiro rules-dir agent-connector.md) — else skip-warn",
     note:
       "One canonical copy in the open agents.md standard file; convergent writes dedupe via the content hash (first adapter writes, the rest skip). Hosts whose user rules are app/UI-managed (cursor, warp, trae, jetbrains-copilot, …) skip-warn at user scope.",
+  },
+  {
+    host: "auggie",
+    project: "<projectDir>/.augment/rules/agent-connector.md",
+    user: "~/.augment/rules/agent-connector.md",
+    note: "Auggie loads project and personal rules from its .augment directory.",
+  },
+  {
+    host: "qoder-cli",
+    project: "<projectDir>/AGENTS.md",
+    user: "~/.qoder/AGENTS.md",
+    note: "Project instructions use the shared AGENTS.md file.",
+  },
+  {
+    host: "android-studio",
+    project: "<projectDir>/AGENTS.md",
+    user: "skip-warn",
+    note: "Gemini reads instructions from the project tree. Remote MCP settings remain in the user profile.",
+  },
+  {
+    host: "visual-studio-copilot",
+    project: "<projectDir>/.github/copilot-instructions.md",
+    user: "~/copilot-instructions.md",
+    note: "These instructions apply to Copilot in Visual Studio for Windows.",
   },
   {
     host: "claude-code",
@@ -1043,7 +1078,42 @@ export const surfaceSupportRows: {
     skill: ".agents/skills/<n>/SKILL.md",
     subagent: "—",
   },
-  { platform: "all others", command: "—", skill: "—", subagent: "—" },
+  {
+    platform: "auggie",
+    command: ".augment/commands/<n>.md",
+    skill: ".augment/skills/<n>/SKILL.md",
+    subagent: ".augment/agents/<n>.md",
+  },
+  {
+    platform: "qoder-cli",
+    command: ".qoder/commands/<n>.md",
+    skill: ".qoder/skills/<n>/SKILL.md",
+    subagent: ".qoder/agents/<n>.md",
+  },
+  {
+    platform: "lm-studio",
+    command: "—",
+    skill: "User export to <dataRoot>/exports/lm-studio/<id>/<n>/SKILL.md. Import in Bionic under Settings → Skills.",
+    subagent: "—",
+  },
+  {
+    platform: "claude-desktop",
+    command: "—",
+    skill: "User export to <dataRoot>/exports/claude-desktop/<id>/<n>.zip. Upload in Claude under Plugins or Customize → Skills.",
+    subagent: "—",
+  },
+  {
+    platform: "android-studio",
+    command: "—",
+    skill: ".android-studio/skills/<n>/SKILL.md (Quail or later)",
+    subagent: "—",
+  },
+  {
+    platform: "visual-studio-copilot",
+    command: ".github/prompts/<n>.prompt.md (project)",
+    skill: ".github/skills/<n>/SKILL.md or ~/.copilot/skills/<n>/SKILL.md",
+    subagent: ".github/agents/<n>.agent.md or ~/.copilot/agents/<n>.agent.md",
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -1133,7 +1203,7 @@ export const platformOverrideFields: FieldRow[] = [
     name: "nativeHooks",
     type: "Record<string, NativeHookDef>",
     notes:
-      "Native passthrough — wire ANY host hook event outside the 13 normalized ones, keyed by the host's event name verbatim. Raw payload in, verbatim JSON reply out (exit 0 only). Honored by the 16 adapters that set supportsNativeHooks; the rest skip-warn.",
+      "Native passthrough — wire ANY host hook event outside the 13 normalized ones, keyed by the host's event name verbatim. Raw payload in, verbatim JSON reply out (exit 0 only). Honored by the 17 adapters that set supportsNativeHooks, including qoder-cli. Other adapters skip these hooks with a warning.",
   },
   {
     name: "configPatch",
@@ -1449,6 +1519,16 @@ export interface PlatformEntry {
 
 export const jsonStdioPlatforms: PlatformEntry[] = [
   {
+    name: "Auggie CLI",
+    id: "auggie",
+    target: "~/.augment/settings.json (user) / .augment/settings.json (project) → mcpServers and hooks",
+  },
+  {
+    name: "Qoder CLI",
+    id: "qoder-cli",
+    target: "~/.qoder/settings.json (user) / .qoder/settings.json (project) → mcpServers, hooks and statusLine (project servers require approval by default)",
+  },
+  {
     name: "Claude Code",
     id: "claude-code",
     target: "~/.claude.json / .mcp.json → mcpServers (hooks in settings.json)",
@@ -1504,7 +1584,7 @@ export const jsonStdioPlatforms: PlatformEntry[] = [
   {
     name: "Antigravity CLI (agy)",
     id: "antigravity-cli",
-    target: "shares ~/.gemini/antigravity/",
+    target: "~/.gemini/config/mcp_config.json → mcpServers (stdio or Streamable HTTP via serverUrl, project .agents/mcp_config.json)",
   },
   {
     name: "Continue",
@@ -1528,7 +1608,7 @@ export const jsonStdioPlatforms: PlatformEntry[] = [
     name: "Grok CLI",
     id: "grok-cli",
     target:
-      "~/.grok/user-settings.json → mcp.servers (JSON ARRAY, keyed by id; hooks in the SAME file under top-level hooks, user-scope only)",
+      "Superagent community CLI (grok-dev) · ~/.grok/user-settings.json → mcp.servers (JSON ARRAY, keyed by id; hooks in the SAME file under top-level hooks, user-scope only)",
   },
   {
     name: "Devin CLI (Cognition)",
@@ -1566,7 +1646,7 @@ export const mcpOnlyPlatforms: PlatformEntry[] = [
     target: "telemetry/skills surface; no writable MCP hook config",
   },
   {
-    name: "Windsurf",
+    name: "Devin Desktop (formerly Windsurf)",
     id: "windsurf",
     target:
       "~/.codeium/windsurf/mcp_config.json (user/global ONLY) → mcpServers (object map; remote keyed by serverUrl)",
@@ -1582,6 +1662,26 @@ export const mcpOnlyPlatforms: PlatformEntry[] = [
     id: "mistral-vibe",
     target:
       ".vibe/config.toml (project) / ~/.vibe/config.toml (user) → [[mcp_servers]] (TOML ARRAY-OF-TABLES, keyed by name)",
+  },
+  {
+    name: "LM Studio",
+    id: "lm-studio",
+    target: "~/.lmstudio/mcp.json → mcpServers (user scope, stdio or HTTP). Existing ~/.cache/lm-studio/mcp.json is used if the current file is absent.",
+  },
+  {
+    name: "Android Studio",
+    id: "android-studio",
+    target: "Google/AndroidStudio<version>/mcp.json in the IDE configuration directory → mcpServers (user scope, remote HTTP or SSE only)",
+  },
+  {
+    name: "Visual Studio Copilot",
+    id: "visual-studio-copilot",
+    target: "%USERPROFILE%/.mcp.json (user) / .vs/mcp.json (solution) → servers",
+  },
+  {
+    name: "Claude Desktop",
+    id: "claude-desktop",
+    target: "Claude/claude_desktop_config.json under ~/Library/Application Support (macOS), %APPDATA% (Windows) or the XDG configuration directory (Linux) → mcpServers (user scope, stdio only). Windows prefers existing packaged-app profiles.",
   },
 ];
 

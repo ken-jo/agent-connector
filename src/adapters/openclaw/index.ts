@@ -1528,7 +1528,7 @@ export class OpenClawAdapter extends BaseAdapter implements Adapter {
     // and the SAME dual-registration entry, so an actions-only connector must
     // still assert the plugin/extension is present + loaded.
     const hasHooks =
-      ctx.connector.hookEvents.length > 0 ||
+      (ctx.connector.platforms[this.id]?.hooks !== false && ctx.connector.hookEvents.length > 0) ||
       this.nativeHookEvents(ctx).length > 0 ||
       this.actionTriggers(ctx).length > 0;
     const hasServer = Boolean(ctx.connector.server);
@@ -1542,12 +1542,8 @@ export class OpenClawAdapter extends BaseAdapter implements Adapter {
             : { status: "FAIL", detail: `not found: ${configPath}` },
       },
       {
-        // HARDEST PART — dual registration must be CONSISTENT. The plugin only
-        // delivers tools when it is LOADED (plugins.entries.<id> enabled AND its
-        // dir in plugins.load.paths) AND in mcp.servers. A config with one half
-        // but not the other is a tool-less (or never-loaded) install, so FAIL on
-        // loaded XOR mcp.servers. (We assert plugins.load.paths — NOT a per-entry
-        // `module` field, which openclaw config validate rejects.)
+        // MCP sidecars and plugin modules are independent. Require both only
+        // when the connector actually installs both.
         name: `${this.name}: dual registration (plugins.entries+load.paths + mcp.servers.${id})`,
         check: () => {
           // Only assert what the connector declares: a catalog-only connector
@@ -1573,6 +1569,11 @@ export class OpenClawAdapter extends BaseAdapter implements Adapter {
                 };
           }
 
+          if (!hasHooks) {
+            return inMcp
+              ? { status: "OK", detail: `MCP sidecar ${id} registered` }
+              : { status: "FAIL", detail: `missing mcp.servers.${id}` };
+          }
           if (inEntries && inMcp) {
             return {
               status: "OK",

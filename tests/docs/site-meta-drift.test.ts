@@ -11,8 +11,8 @@
  * open-source" after the star floor was removed. These strings live in files
  * no other test reads, so they need their own guard.
  *
- * Each string must (a) carry the README's promise line, (b) quote the host
- * count that equals the registry, and (c) never say "agent CLI" for the scope
+ * Each string must (a) carry the README's promise line, (b) quote the appropriate
+ * featured or registry host count, and (c) never say "agent CLI" for the scope
  * or "coverage matrix" as a stand-in for what the product covers.
  */
 import { readFileSync } from "node:fs";
@@ -20,13 +20,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { ADAPTER_REGISTRY } from "../../src/adapters/registry.js";
+import { featuredHostIds } from "../../site/src/featured-hosts.js";
 import { DEFAULT_DESCRIPTION } from "../../site/src/components/docs/meta.js";
 
 const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
-const PROMISE = "Deploy one MCP to every agent host";
-const HOSTS = `${ADAPTER_REGISTRY.length} agent hosts`;
+const PROMISE = "Manage your agents. Ship integrations across hosts";
+const HOSTS = `${featuredHostIds.size} featured hosts`;
 const STALE = [/agent CLIs?\b(?! logs of)/i, /coverage matrix/i];
 
 function assertFresh(label: string, text: string): void {
@@ -51,7 +52,7 @@ function headCopy(html: string): { title: string; descriptions: string[] } {
   return { title, descriptions: [...descriptions, ...ogTitles] };
 }
 
-describe("landing metadata (site/index.html) carries the promise and the registry count", () => {
+describe("landing metadata (site/index.html) carries the promise and the featured count", () => {
   const html = read("site/index.html");
   const { title, descriptions } = headCopy(html);
 
@@ -70,7 +71,7 @@ describe("landing metadata (site/index.html) carries the promise and the registr
   });
 });
 
-describe("route descriptions and the npm description quote the registry count", () => {
+describe("site and package descriptions quote their respective counts", () => {
   it("docs DEFAULT_DESCRIPTION", () => {
     expect(DEFAULT_DESCRIPTION).toContain(HOSTS);
     assertFresh("docs/meta.ts DEFAULT_DESCRIPTION", DEFAULT_DESCRIPTION);
@@ -82,7 +83,7 @@ describe("route descriptions and the npm description quote the registry count", 
     const m = pre.match(/route: "\/coverage",[\s\S]*?description:\s*\n?\s*"([^"]+)"/);
     expect(m, "coverage page def not found in prerender.mjs").toBeTruthy();
     const desc = m![1]!;
-    expect(desc).toContain(`${ADAPTER_REGISTRY.length} terminal CLIs`);
+    expect(desc).toContain(`${featuredHostIds.size} featured hosts`);
     expect(page, "CoveragePage.tsx must set the same description the prerender writes").toContain(desc);
     assertFresh("/coverage description", desc);
   });
@@ -107,7 +108,7 @@ describe("route descriptions and the npm description quote the registry count", 
 
   it("context7.json parses, quotes the count, and excludes the non-doc trees", () => {
     const c7 = JSON.parse(read("context7.json")) as { description: string; excludeFolders: string[]; rules: string[] };
-    expect(c7.description).toContain(HOSTS);
+    expect(c7.description).toContain(`${ADAPTER_REGISTRY.length} agent hosts`);
     for (const f of ["src", "tests", "site", "scripts"]) expect(c7.excludeFolders).toContain(f);
     expect(c7.rules.length).toBeGreaterThan(0);
     assertFresh("context7.json", JSON.stringify(c7));
@@ -117,5 +118,35 @@ describe("route descriptions and the npm description quote the registry count", 
 describe("README and landing agree on the promise", () => {
   it("README headline is the promise line", () => {
     expect(read("README.md")).toContain(`### ${PROMISE}.`);
+  });
+});
+
+describe("public product entry points", () => {
+  it("uses the same user and developer routes for the browser and static pages", async () => {
+    const { productRoutes } = await import("../../site/src/product-routes.js");
+    expect(productRoutes.map(p => p.route).sort()).toEqual([
+      "/developers", "/users", "/users/manager", "/users/mcp", "/users/vault",
+    ]);
+    expect(new Set(productRoutes.map(p => p.title)).size).toBe(productRoutes.length);
+    expect(new Set(productRoutes.map(p => p.description)).size).toBe(productRoutes.length);
+    for (const file of ["site/scripts/prerender.mjs", "site/src/App.tsx"]) {
+      expect(read(file)).toContain("productRoutes.map(");
+    }
+    expect(read("site/scripts/prerender.mjs")).toContain("docsRenderer.renderProductPage(page.route)");
+  });
+
+  it("distinguishes the two tasks on the homepage and keeps key entry local", () => {
+    const hero = read("site/src/components/sections/Hero.tsx");
+    expect(hero).toContain('to="/users"');
+    expect(hero).toContain('to="/developers"');
+    expect(hero).not.toContain("BRANDED_INSTALL_CMD");
+    const product = read("site/src/components/product/ProductPage.tsx");
+    const demo = read("site/src/components/product/VaultPreview.tsx");
+    expect(demo).not.toMatch(/<(input|textarea|form)\b|\b(fetch|localStorage|sessionStorage|XMLHttpRequest)\b/);
+    expect(product).toContain('to="/users/mcp?server=vault"');
+    expect(product + demo).not.toMatch(/<(input|textarea)\b|\bfetch\(/);
+    expect(product).toContain("Sample data");
+    expect(product).toContain('to="/docs/user/vault"');
+    expect(product).toContain('to="/docs/user/manager"');
   });
 });

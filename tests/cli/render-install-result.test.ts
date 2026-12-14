@@ -115,6 +115,22 @@ describe("renderInstallResult — connector header", () => {
 });
 
 describe("renderInstallResult — per-host grouping", () => {
+  it("displays desktop import steps alongside successful writes without a warning", () => {
+    const changes: ChangeRecord[] = [
+      { platform: "claude-desktop", action: "create", path: "/tmp/demo.zip", detail: "skill export" },
+      { platform: "claude-desktop", action: "skip", manualStep: true, detail: "Upload demo.zip" },
+    ];
+    const out = renderInstallResult(result({ changes }), "install");
+    expect(out).toContain("→ Upload demo.zip");
+    expect(out).not.toContain("! Upload demo.zip");
+  });
+  it("recognizes the Visual Studio servers map", () => {
+    const changes: ChangeRecord[] = [
+      { platform: "visual-studio-copilot", action: "create", detail: "servers.demo", path: "/home/u/.mcp.json" },
+    ];
+    expect(renderInstallResult(result({ changes }), "install")).toContain("MCP server");
+  });
+
   it("collapses one host's records to a single line with the surface summary + ✓", () => {
     const out = renderInstallResult(
       result({ changes: fullHostChanges("claude-code") }),

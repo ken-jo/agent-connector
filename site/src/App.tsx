@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Navigate, Routes, Route } from "react-router-dom";
+import { productRoutes } from "@/product-routes";
 import { Landing } from "@/components/Landing";
 import { NotFound } from "@/components/NotFound";
 
@@ -9,6 +10,7 @@ import { NotFound } from "@/components/NotFound";
 // lazy too — importing them (or docs-data) statically here would pull the docs
 // data into the landing chunk. shiki is split a second level deeper (loaded on
 // first highlight) inside CodeBlock.
+const ProductPage = React.lazy(() => import("@/components/product/ProductPage"));
 const DocsPage = React.lazy(() =>
   import("@/components/docs/DocsPage").then((m) => ({ default: m.DocsPage })),
 );
@@ -76,6 +78,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
+      {productRoutes.map(({ route }) => (
+        <Route key={route} path={route} element={lazyDocs(<ProductPage route={route} />)} />
+      ))}
       {/* /coverage — the dedicated, indexable full interactive coverage matrix. */}
       <Route path="/coverage" element={lazyDocs(<CoveragePage />)} />
       <Route path="/agents" element={lazyDocs(<AgentHostArchitectureStudyPage />)} />

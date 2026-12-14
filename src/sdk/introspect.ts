@@ -173,3 +173,31 @@ export async function surfaceSupport(
   const capabilities = await capabilitiesOf(host);
   return capabilities ? SURFACE_PREDICATES[surface](capabilities) : false;
 }
+
+/** Static integration paths. Availability depends on the running local UI. */
+export async function privateInputSupport(host: PlatformId | string) {
+  const adapter = await loadAdapter(host);
+  if (!adapter) return undefined;
+  const stdio = adapter.capabilities.transports.includes("stdio");
+  return {
+    host: adapter.id,
+    extensionDriver: adapter.capabilities.privateInputDriver ?? null,
+    localMcp: !stdio ? "unsupported" as const :
+      adapter.capabilities.manualMcpRegistration ? "manual" as const : "installable" as const,
+    companion: stdio,
+    standaloneTerminal: true as const,
+  };
+}
+
+/** A missing capability declaration is not evidence that a form can be displayed. */
+export async function interactionSupport(host: PlatformId | string, client?: { elicit?: unknown }) {
+  const adapter = await loadAdapter(host);
+  if (!adapter) return undefined;
+  return {
+    host: adapter.id,
+    extensionDriver: adapter.capabilities.interactionDriver ?? null,
+    editorReceiver: adapter.capabilities.interactionReceiver ?? null,
+    form: client === undefined ? "unknown" as const :
+      typeof client.elicit === "function" ? "negotiated" as const : "unavailable" as const,
+  };
+}

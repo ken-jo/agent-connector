@@ -118,12 +118,14 @@ describe("grok-cli adapter", () => {
 
   // ── detection ───────────────────────────────────────────────────────────────
 
-  it("detects ~/.grok and reports user scope + the user-settings.json path", () => {
+  it("requires the community settings file and reports user scope + the user-settings.json path", () => {
     const before = grokAdapter.detectInstalled(projectDir);
     expect(before.installed).toBe(false);
     expect(before.scope).toBe("user");
 
     mkdirSync(join(home, ".grok"), { recursive: true });
+    expect(grokAdapter.detectInstalled(projectDir).installed).toBe(false);
+    writeFileSync(userSettingsPath(), "{}");
     const after = grokAdapter.detectInstalled(projectDir);
     expect(after.installed).toBe(true);
     expect(after.scope).toBe("user");

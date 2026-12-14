@@ -586,7 +586,7 @@ export const adapterCapabilityProfiles = [
   },
   {
     "id": "windsurf",
-    "name": "Windsurf",
+    "name": "Devin Desktop (formerly Windsurf)",
     "paradigm": "mcp-only",
     "surfaces": {
       "mcp": true,
@@ -688,7 +688,292 @@ export const adapterCapabilityProfiles = [
       "statusline": false,
       "actions": false
     }
+  },
+  {
+    "id": "auggie",
+    "name": "Auggie CLI",
+    "paradigm": "json-stdio",
+    "surfaces": {
+      "mcp": true,
+      "hooks": true,
+      "commands": true,
+      "skills": true,
+      "subagents": true,
+      "memory": true,
+      "statusline": false,
+      "actions": false
+    }
+  },
+  {
+    "id": "qoder-cli",
+    "name": "Qoder CLI",
+    "paradigm": "json-stdio",
+    "surfaces": {
+      "mcp": true,
+      "hooks": true,
+      "commands": true,
+      "skills": true,
+      "subagents": true,
+      "memory": true,
+      "statusline": true,
+      "actions": false
+    }
+  },
+  {
+    "id": "lm-studio",
+    "name": "LM Studio",
+    "paradigm": "mcp-only",
+    "surfaces": {
+      "mcp": true,
+      "hooks": false,
+      "commands": false,
+      "skills": true,
+      "subagents": false,
+      "memory": false,
+      "statusline": false,
+      "actions": false
+    }
+  },
+  {
+    "id": "android-studio",
+    "name": "Android Studio",
+    "paradigm": "mcp-only",
+    "surfaces": {
+      "mcp": true,
+      "hooks": false,
+      "commands": false,
+      "skills": true,
+      "subagents": false,
+      "memory": true,
+      "statusline": false,
+      "actions": false
+    }
+  },
+  {
+    "id": "visual-studio-copilot",
+    "name": "Visual Studio Copilot",
+    "paradigm": "mcp-only",
+    "surfaces": {
+      "mcp": true,
+      "hooks": false,
+      "commands": true,
+      "skills": true,
+      "subagents": true,
+      "memory": true,
+      "statusline": false,
+      "actions": false
+    }
+  },
+  {
+    "id": "claude-desktop",
+    "name": "Claude Desktop",
+    "paradigm": "mcp-only",
+    "surfaces": {
+      "mcp": true,
+      "hooks": false,
+      "commands": false,
+      "skills": true,
+      "subagents": false,
+      "memory": false,
+      "statusline": false,
+      "actions": false
+    }
   }
 ] as const satisfies readonly GeneratedAdapterCapabilityProfile[];
+
+export const localFeatures: Readonly<Record<string, { mcp: boolean; usage: "local" | "synced" | null }>> = {
+  "codebuddy": {
+    "mcp": true,
+    "usage": null
+  },
+  "claude-code": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "codex": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "cursor": {
+    "mcp": true,
+    "usage": "synced"
+  },
+  "vscode-copilot": {
+    "mcp": true,
+    "usage": null
+  },
+  "copilot-cli": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "gemini-cli": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "warp": {
+    "mcp": true,
+    "usage": "synced"
+  },
+  "opencode": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "mimo-code": {
+    "mcp": true,
+    "usage": null
+  },
+  "kilo-cli": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "droid": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "openhands": {
+    "mcp": true,
+    "usage": null
+  },
+  "kilo": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "cline": {
+    "mcp": true,
+    "usage": null
+  },
+  "trae": {
+    "mcp": true,
+    "usage": "synced"
+  },
+  "antigravity-cli": {
+    "mcp": true,
+    "usage": "synced"
+  },
+  "antigravity": {
+    "mcp": true,
+    "usage": "synced"
+  },
+  "zed": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "amp": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "codebuff": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "mux": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "pi": {
+    "mcp": false,
+    "usage": "local"
+  },
+  "jetbrains-copilot": {
+    "mcp": false,
+    "usage": null
+  },
+  "qwen-code": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "kiro": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "kimi": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "crush": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "goose": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "hermes": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "omp": {
+    "mcp": true,
+    "usage": null
+  },
+  "nemoclaw": {
+    "mcp": true,
+    "usage": null
+  },
+  "openclaw": {
+    "mcp": true,
+    "usage": "local"
+  },
+  "amazon-q": {
+    "mcp": true,
+    "usage": null
+  },
+  "continue": {
+    "mcp": true,
+    "usage": null
+  },
+  "windsurf": {
+    "mcp": true,
+    "usage": null
+  },
+  "grok-build": {
+    "mcp": true,
+    "usage": null
+  },
+  "grok-cli": {
+    "mcp": true,
+    "usage": null
+  },
+  "devin": {
+    "mcp": true,
+    "usage": null
+  },
+  "open-interpreter": {
+    "mcp": true,
+    "usage": null
+  },
+  "junie": {
+    "mcp": true,
+    "usage": null
+  },
+  "mistral-vibe": {
+    "mcp": true,
+    "usage": null
+  },
+  "auggie": {
+    "mcp": true,
+    "usage": null
+  },
+  "qoder-cli": {
+    "mcp": true,
+    "usage": null
+  },
+  "lm-studio": {
+    "mcp": true,
+    "usage": null
+  },
+  "android-studio": {
+    "mcp": true,
+    "usage": null
+  },
+  "visual-studio-copilot": {
+    "mcp": true,
+    "usage": null
+  },
+  "claude-desktop": {
+    "mcp": true,
+    "usage": null
+  }
+};
 
 export const adapterCapabilityCount = adapterCapabilityProfiles.length;

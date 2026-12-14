@@ -1,10 +1,10 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Monitor, Code2, BookOpen } from "lucide-react";
 import { Nav } from "@/components/sections/Nav";
 import { Footer } from "@/components/sections/Footer";
 import { SkipLink } from "@/components/ui/skip-link";
-import { C, Callout } from "./prose";
+
 import {
   DocsSearchButton,
   DocsSearchDialog,
@@ -30,146 +30,46 @@ export function DocsChooser() {
   }, []);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
+    <div className="ac-product ac-interior flex min-h-dvh flex-col">
       <SkipLink targetId={CONTENT_ID} />
       <Nav />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-14 sm:py-20">
-        <div id={CONTENT_ID} tabIndex={-1} className="scroll-mt-24 outline-none">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                Docs
-              </p>
-              <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-                Start with the right docs track
-              </h1>
+      <main id={CONTENT_ID} tabIndex={-1} className="flex-1 pb-20 outline-none">
+        <div className="ac-container">
+          <div className="ac-center ac-copy">
+            <span className="ac-label ac-ink">Documentation</span>
+            <h1>Find your <em>guide.</em></h1>
+            <div className="mt-7 flex justify-center">
+              <DocsSearchButton onClick={() => setSearchOpen(true)} />
             </div>
-            <DocsSearchButton
-              onClick={() => setSearchOpen(true)}
-              className="shrink-0"
-            />
           </div>
-          <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">
-            New to agent-connector? Start with Guides. They explain the
-            agent-connector concepts, the MCP concepts underneath them, and what
-            each surface does inside the host CLIs you target.
-          </p>
-
-          <div className="mt-10 grid gap-4 md:grid-cols-3">
-            {/* Card A — beginner guides. Each card is ONE whole link. */}
-            <Link
-              to="/docs/guides/mcp-beginner"
-              className="group flex flex-col rounded-xl border border-border bg-card/40 p-6 shadow-sm transition-colors hover:border-foreground/30 hover:bg-card/70"
-            >
-              <div className="mb-2 flex items-center gap-2">
-                <span aria-hidden className="text-lg">
-                  📘
-                </span>
-                <span className="text-base font-semibold text-foreground">
-                  New to agent-connector
-                </span>
-              </div>
-              <p className="text-sm leading-relaxed text-foreground/90">
-                <strong>You are learning the concepts.</strong> Start with MCP
-                roles and the agent-connector layer around them: how servers,
-                hooks, HUD/statusline, actions, commands, skills, subagents, and
-                memory behave inside each supported host CLI.
-              </p>
-              <div className="mt-auto pt-5">
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 group-hover:underline">
-                  Read the agent-connector guide
-                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-                </span>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  MCP basics · Host roles · Surfaces
-                </p>
-              </div>
-            </Link>
-
-            {/* Card B — MCP package developer → /docs/dev */}
-            <Link
-              to="/docs/dev"
-              className="group flex flex-col rounded-xl border border-border bg-card/40 p-6 shadow-sm transition-colors hover:border-foreground/30 hover:bg-card/70"
-            >
-              <div className="mb-2 flex items-center gap-2">
-                <span aria-hidden className="text-lg">
-                  🔌
-                </span>
-                <span className="text-base font-semibold text-foreground">
-                  MCP package developer
-                </span>
-              </div>
-              <p className="text-sm leading-relaxed text-foreground/90">
-                <strong>You already know the server shape</strong> and need the
-                SDK contract: <C>defineConnector</C>, server definitions, hooks,
-                surfaces, packaging, telemetry, CLI commands, and platform
-                reference.
-              </p>
-              <div className="mt-auto pt-5">
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 group-hover:underline">
-                  Open developer reference
-                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-                </span>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  SDK · Packaging · Telemetry
-                </p>
-              </div>
-            </Link>
-
-            {/* Card C — agent user → /docs/user */}
-            <Link
-              to="/docs/user"
-              className="group flex flex-col rounded-xl border border-border bg-card/40 p-6 shadow-sm transition-colors hover:border-foreground/30 hover:bg-card/70"
-            >
-              <div className="mb-2 flex items-center gap-2">
-                <span aria-hidden className="text-lg">
-                  🖥️
-                </span>
-                <span className="text-base font-semibold text-foreground">
-                  Agent user
-                </span>
-              </div>
-              <p className="text-sm leading-relaxed text-foreground/90">
-                <strong>You have NOT authored a connector — you just use agent
-                CLIs.</strong> You already run Claude Code / Codex / Cursor; with
-                zero setup you run <C>agent-connector usage</C> to scan each
-                agent host&apos;s own session logs and see how many tokens
-                they&apos;re burning, ranked by CLI / model / project / session /
-                day.
-              </p>
-              <div className="mt-auto pt-5">
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 group-hover:underline">
-                  See your agent-host usage
-                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-                </span>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Reports · Leaderboards · Coverage
-                </p>
-              </div>
-            </Link>
+          <div className="ac-tools ac-guides">
+            <section>
+              <Monitor className="ac-ink" aria-hidden="true" />
+              <h2>For users</h2>
+              <p>Set up tools on your computer and control what your agents can access.</p>
+              <Link className="ac-task" to="/docs/user/manager">Inspect tools with Harness Manager <ArrowRight /></Link>
+              <Link className="ac-task" to="/docs/user/vault">Save API keys in Agent Vault <ArrowRight /></Link>
+              <Link className="ac-task" to="/docs/user/usage">Review conversation totals <ArrowRight /></Link>
+              <Link className="ac-more" to="/docs/user">All user guides <ArrowRight /></Link>
+            </section>
+            <section>
+              <Code2 className="ac-ink" aria-hidden="true" />
+              <h2>For developers</h2>
+              <p>Define an integration, ship it to your users and check how your tools perform.</p>
+              <Link className="ac-task" to="/docs/dev/quick-start">Build your first connector <ArrowRight /></Link>
+              <Link className="ac-task" to="/docs/dev/packaging">Package and distribute <ArrowRight /></Link>
+              <Link className="ac-task" to="/docs/dev/telemetry-overview">Measure per-tool usage <ArrowRight /></Link>
+              <Link className="ac-more" to="/docs/dev">SDK reference <ArrowRight /></Link>
+            </section>
           </div>
-
-          <Callout title="The one accuracy-critical line between the tracks" tone="warn">
-            The connector-free{" "}
-            <Link className="underline hover:text-foreground" to="/docs/user/usage">
-              <C>usage</C>
-            </Link>{" "}
-            path reports <strong>whole-conversation totals</strong> per agent
-            CLI / model / project / session / day — it does <strong>not</strong>{" "}
-            and cannot itemize cost by individual MCP server or tool, because
-            agent hosts don&apos;t log per-tool token attribution.{" "}
-            <strong>Per-MCP and per-tool numbers</strong> come only from the{" "}
-            <Link
-              className="underline hover:text-foreground"
-              to="/docs/dev/telemetry-overview"
-            >
-              serve-proxy telemetry
-            </Link>{" "}
-            that an MCP developer&apos;s own connector produces for the server
-            it declares and wraps. &quot;See what your tools cost&quot; (your own
-            wrapped server) is never the same as &quot;see what the MCPs you use
-            cost&quot; (only available as host totals, not per-MCP).
-          </Callout>
+          <section className="ac-connect">
+            <BookOpen className="ac-ink" aria-hidden="true" />
+            <div>
+              <h2>New to MCP?</h2>
+              <p>Learn how agents, servers and tools work together.</p>
+            </div>
+            <Link className="ac-button" to="/docs/guides/mcp-beginner">Read the introduction <ArrowRight /></Link>
+          </section>
         </div>
       </main>
       <Footer />

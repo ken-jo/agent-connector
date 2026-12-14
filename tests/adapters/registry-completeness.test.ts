@@ -75,6 +75,12 @@ const ALL_PLATFORM_IDS_MAP: Record<PlatformId, true> = {
   "open-interpreter": true,
   junie: true,
   "mistral-vibe": true,
+  "auggie": true,
+  "qoder-cli": true,
+  "lm-studio": true,
+  "android-studio": true,
+  "visual-studio-copilot": true,
+  "claude-desktop": true,
   synthetic: true,
   unknown: true,
 };

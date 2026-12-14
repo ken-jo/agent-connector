@@ -190,6 +190,8 @@ export class AmpAdapter extends BaseAdapter implements Adapter {
     // session.start has no documented context-injection surface.
     canInjectSessionContext: false,
     // Amp registers stdio and Streamable HTTP MCP servers.
+    interactionDriver: "amp",
+    privateInputDriver: "amp",
     transports: ["stdio", "http"],
     // Server env/url use Amp's NATIVE ${env:VAR} interpolation (rewriteEnvRefs)
     // — the token survives into the config, never a baked literal — so the
@@ -448,21 +450,6 @@ export class AmpAdapter extends BaseAdapter implements Adapter {
   installHooks(ctx: InstallContext): ChangeRecord[] {
     const pluginPath = this.getHookConfigPath(ctx);
 
-    // Amp documents no user-scope plugins dir — only `.amp/plugins/` at project
-    // scope. Degradation is never silent: warn-skip rather than write to an
-    // unverified user path.
-    if (ctx.scope !== "project") {
-      return [
-        {
-          platform: this.id,
-          action: "warn",
-          path: pluginPath,
-          detail:
-            "amp plugins are project-scoped (.amp/plugins/) — no user-scope plugins dir is documented; skipped",
-        },
-      ];
-    }
-
     // Native passthrough events are a sibling, amp-scoped declaration: `hooks:
     // false` disables only the CANONICAL events, and the generated native loop
     // reads platforms.amp.nativeHooks directly (independent of hookEvents). So
@@ -480,6 +467,21 @@ export class AmpAdapter extends BaseAdapter implements Adapter {
           detail: canonicalDisabled
             ? "hooks disabled for amp"
             : "connector declares no hooks",
+        },
+      ];
+    }
+
+    // Amp documents no user-scope plugins dir — only `.amp/plugins/` at project
+    // scope. Degradation is never silent: warn-skip rather than write to an
+    // unverified user path.
+    if (ctx.scope !== "project") {
+      return [
+        {
+          platform: this.id,
+          action: "warn",
+          path: pluginPath,
+          detail:
+            "amp plugins are project-scoped (.amp/plugins/) — no user-scope plugins dir is documented; skipped",
         },
       ];
     }

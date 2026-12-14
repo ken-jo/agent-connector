@@ -47,6 +47,11 @@ if (process.env.AGENT_CONNECTOR_CAPABILITY_GENERATOR_TSX !== "1") {
 
 const { ADAPTER_REGISTRY } = await import("../src/adapters/registry.ts");
 
+const { USAGE_READER_REGISTRY } = await import("../src/usage/registry.ts");
+const { canInspectServers } = await import("../src/adapters/mcp-support.ts");
+const readers = new Map(USAGE_READER_REGISTRY.map(r => [r.platformId, r.kind]));
+const localFeatures = {};
+
 const surfaceKeys = [
   "mcp",
   "hooks",
@@ -75,6 +80,10 @@ function surfacesFor(adapter) {
 const profiles = [];
 for (const factory of ADAPTER_REGISTRY) {
   const adapter = await factory.load();
+  localFeatures[factory.id] = {
+    mcp: canInspectServers(adapter.capabilities),
+    usage: readers.get(factory.id) ?? null,
+  };
   profiles.push({
     id: factory.id,
     name: adapter.name,
@@ -135,6 +144,8 @@ export const generatedSurfaceLabels: Record<GeneratedSurfaceKey, string> = {
 };
 
 export const adapterCapabilityProfiles = ${JSON.stringify(profiles, null, 2)} as const satisfies readonly GeneratedAdapterCapabilityProfile[];
+
+export const localFeatures: Readonly<Record<string, { mcp: boolean; usage: "local" | "synced" | null }>> = ${JSON.stringify(localFeatures, null, 2)};
 
 export const adapterCapabilityCount = adapterCapabilityProfiles.length;
 `;

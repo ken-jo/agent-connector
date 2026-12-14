@@ -44,7 +44,6 @@ import type {
   SessionEndEvent,
   SessionStartEvent,
   ServerDef,
-  SkillDef,
   StatuslineContext,
   StopEvent,
   SubagentDef,
@@ -101,7 +100,7 @@ import {
   normalizeSessionSource,
   toolResponseToString,
 } from "./wire.js";
-import { renderCommandMd, renderSkillMd, renderSubagentMd } from "./render.js";
+import { renderCommandMd, renderSubagentMd } from "./render.js";
 
 const HOST: PlatformId = "claude-code";
 const MCP_ROOT_KEY = "mcpServers";
@@ -1142,64 +1141,11 @@ export class ClaudeCodeAdapter extends BaseAdapter implements Adapter {
   // ── Skills ────────────────────────────────────────────────────────────────
 
   override installSkills(ctx: InstallContext): ChangeRecord[] {
-    const { connector } = ctx;
-    if (connector.platforms[HOST]?.skills === false) {
-      return [{ platform: this.id, action: "skip", detail: "skills disabled for claude-code" }];
-    }
-    if (connector.skills.length === 0) {
-      return [{ platform: this.id, action: "skip", detail: "connector declares no skills" }];
-    }
-    const changes: ChangeRecord[] = [];
-    for (const skill of connector.skills) {
-      const dir = this.skillDir(ctx, skill.name);
-      changes.push(
-        this.writeContentFile(join(dir, "SKILL.md"), this.renderSkill(skill), ctx.dryRun),
-      );
-      // Bundle any resource files beside SKILL.md (relative path → contents).
-      // Defense-in-depth: skip+warn on any key that escapes the skill dir
-      // (config-time validation already rejects these, but never trust input).
-      for (const [rel, contents] of Object.entries(skill.resources ?? {})) {
-        const target = this.resolveWithin(dir, rel);
-        if (target === null) {
-          changes.push({
-            platform: this.id,
-            action: "warn",
-            detail: `skill resource "${rel}" escapes the skill dir; skipped`,
-          });
-          continue;
-        }
-        changes.push(this.writeContentFile(target, contents, ctx.dryRun));
-      }
-    }
-    return changes;
+    return this.installSkillsAt(ctx, this.skillsDir(ctx));
   }
 
   override uninstallSkills(ctx: InstallContext): ChangeRecord[] {
-    const { connector } = ctx;
-    if (connector.skills.length === 0) {
-      return [{ platform: this.id, action: "skip", detail: "connector declares no skills" }];
-    }
-    const changes: ChangeRecord[] = [];
-    for (const skill of connector.skills) {
-      const dir = this.skillDir(ctx, skill.name);
-      // Remove only the files we wrote (SKILL.md + declared resources), then the
-      // skill dir itself when we own its full contents.
-      changes.push(this.removeContentFile(join(dir, "SKILL.md"), ctx.dryRun));
-      for (const rel of Object.keys(skill.resources ?? {})) {
-        const target = this.resolveWithin(dir, rel);
-        if (target === null) continue; // never delete outside the skill dir
-        changes.push(this.removeContentFile(target, ctx.dryRun));
-      }
-      // Only remove the skill dir when WE own its full contents — never rm -rf a
-      // dir that still holds user-added / sibling-tool / shared files.
-      changes.push(this.removeDirIfEmpty(dir, ctx.dryRun));
-    }
-    return changes;
-  }
-
-  /** Render a skill's SKILL.md (delegates to the shared renderer). */
-  private renderSkill(skill: SkillDef): string {
-    return renderSkillMd(skill);
+    return this.uninstallSkillsAt(ctx, this.skillsDir(ctx));
   }
 
   // ── Subagents ───────────────────────────────────────────────────────────────

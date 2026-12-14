@@ -392,6 +392,14 @@ export class AntigravityAdapter extends BaseAdapter implements Adapter {
         ? { ...connector.server, ...override }
         : connector.server;
 
+    if (!this.capabilities.transports.includes(server.transport)) {
+      return [{
+        platform: this.id,
+        action: "warn",
+        detail: `Skipped MCP registration for ${this.id}: unsupported transport "${server.transport}". Use ${this.capabilities.transports.join(" or ")}.`,
+      }];
+    }
+
     const serverPath = this.getServerConfigPath(ctx);
     const entry = this.renderServerEntry(ctx, server);
 

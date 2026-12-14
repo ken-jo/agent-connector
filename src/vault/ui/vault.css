@@ -1,0 +1,100 @@
+.count { margin-left:auto; font:12px var(--mono); padding:4px 7px; background:var(--soft); border-radius:6px }
+.count.pending,.warning { color:var(--warn) }
+#manager { margin-top:30px; border-top:1px solid var(--edge); border-radius:0 }
+main { max-width:1190px }
+#summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
+#summary button { padding:19px 22px; justify-content:space-between; border-radius:16px; border-color:var(--edge); color:var(--muted) }
+#summary button[aria-pressed=true] { background:var(--wash); color:var(--accent); border-color:var(--accent) }
+#summary button:hover { border-color:var(--accent) }
+#summary strong { font-size:28px; letter-spacing:-.05em; font-variant-numeric:tabular-nums }
+#context,.line,.buttons { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+#context a { margin-left:auto }
+.deadline { font:13px var(--mono); font-variant-numeric:tabular-nums }
+#fields .deadline { color:var(--warn) }
+#help summary { cursor:pointer; font-weight:550; color:var(--accent) }
+#help p { max-width:78ch; margin-top:12px }
+#results { padding-bottom:10px; margin-bottom:-16px; border-bottom:1px solid var(--edge) }
+#list:has(.empty:only-child) .empty { border-radius:12px }
+#fields dl { background:var(--soft); border-radius:12px; padding:15px }
+#fields label small { font-weight:400; line-height:1.5 }
+#fields .check { padding:14px; border-radius:12px; background:var(--wash) }
+form:has(.key-entry) #fields>button.danger { background:transparent; border-color:transparent; padding:0; justify-self:start }
+.tools { display:flex; align-items:center; gap:12px }
+.tools:has(.search[hidden]) { display:none }
+.search { position: relative; flex: 1 1 26rem; display:flex; align-items:center; color: var(--muted) }
+.search svg { position: absolute; left: 13px; pointer-events: none }
+.search input { width: 100%; padding-left: 40px }
+
+dialog { background: var(--panel); border: 1px solid var(--edge); border-radius: 15px }
+#list { overflow:hidden }
+.empty { text-align: center; padding: 65px 22px; display: grid; justify-items: center; gap: 12px; background: radial-gradient(ellipse at 50% 0%, var(--wash), transparent 68%) }
+.empty p { max-width: 410px }
+.empty h2 { margin-top: 10px; font-size: 1.32rem }
+.empty .glyph { width: 58px; height: 58px; border-radius: 17px; box-shadow: 0 0 0 9px #9971fd11,0 0 0 18px #9971fd08; margin: 12px }
+.empty .glyph svg { width: 28px; height: 28px }
+.glyph { display: inline-grid; place-items: center; width: 39px; height: 39px; border: 1px solid var(--control); border-radius: 11px; color: var(--accent); background: var(--wash); flex: none }
+.item { padding: 18px 22px; display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,.9fr) minmax(0,1fr) auto; align-items: center; gap: 13px }
+.item+.item { border-top: 1px solid var(--edge) }
+.item:hover { background: var(--soft) }
+.item div,.item p,.item small,.item b,dd,.request-note { min-width: 0; overflow-wrap: anywhere }
+.item small { display: block; margin-top: 3px }
+.item button { font-size: .92rem; padding: 7px 12px }
+.item.request { grid-template-columns:minmax(0,1fr) auto auto }
+.item.activity { grid-template-columns: 1.2fr 1fr 1fr }
+dialog { padding: 0; width: min(490px,93vw); max-height: 92dvh; color: inherit; box-shadow: 0 24px 100px #0007 }
+dialog::backdrop { background: #070511ad; backdrop-filter: blur(5px) }
+form { padding: 26px }
+#fields { margin: 18px 0; display: grid; gap: 16px; grid-template-columns: minmax(0,1fr) }
+#fields label { display: grid; gap: 7px; font-weight: 550 }
+#fields input,#fields select { width: 100%; font-weight: 400 }
+.buttons { justify-content: flex-end; flex-wrap: wrap; margin-top: 21px }
+.line { justify-content: space-between; flex-wrap: wrap }
+.line span { overflow-wrap: anywhere }
+.line button { padding: 6px 10px }
+dl { display: grid; grid-template-columns: minmax(80px,30%) 1fr; gap: 9px 16px; margin: 0; font-size: .94rem }
+dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
+.request-note { border: 1px solid var(--edge); background: var(--bg); border-radius: 10px; padding: 13px; white-space: pre-wrap; unicode-bidi: plaintext }
+#form-error,#notice { border:1px solid var(--control); border-radius:12px; padding:13px 16px; color:var(--bad); background:var(--soft) }
+#notice { position:fixed; pointer-events:none; right:20px; bottom:20px; max-width:min(440px,90%); color:var(--ok); background:var(--panel); border-color:var(--ok); box-shadow:0 8px 35px #0003 }
+@media(max-width:720px) {
+  .tools { flex-wrap: wrap; gap: 8px }
+  .search { flex: 1 1 100%; max-width: none }
+  .item,.item.activity { grid-template-columns: minmax(0,1fr) auto; padding: 16px; gap: 11px }
+
+  .item .identity { grid-column: 1 / -1 }
+  .item .when { grid-column: 1 / -1; grid-row: 2 }
+  .item.activity .when { grid-row: auto }
+  .item small { margin-top: 0 }
+
+  .buttons button { flex: 1 }
+
+}
+#fields .check { display: flex; align-items: flex-start; gap: 11px; font-weight: 400; overflow-wrap: anywhere }
+#fields .check input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent) }
+#fields .check span { flex: 1 }
+#fields .key-entry { font-family: var(--mono); letter-spacing: .1em }
+.activity .who { font: .85rem var(--mono); color: var(--muted) }
+.line.identity { flex-wrap: nowrap; justify-content: flex-start }
+.line.identity h3 { unicode-bidi: plaintext }
+#modal .line .caller { font: .84rem var(--mono) }
+
+@media(max-width:720px) {
+  #summary { gap:6px }
+  #summary button { flex-direction:column-reverse; padding:12px 3px; font-size:12px; gap:2px; border-radius:12px }
+  #summary strong { font-size:23px }
+  .heading { gap:16px }
+  .heading p { font-size:14px }
+  .item,.item.activity { padding-inline:0 }
+  .item.request { grid-template-columns:1fr auto }
+  .item.request>div:first-child { grid-column:1/-1 }
+  .tools select { flex:1 }
+  #fields input:not([type=checkbox]) { font-size:16px }
+  .buttons { position:sticky; bottom:0; padding:10px 0; background:var(--panel) }
+  form { padding:18px 18px 6px }
+}
+.key-details { background:var(--soft); border-radius:12px; padding:12px 14px }
+.key-details summary { cursor:pointer; font-weight:600; color:var(--accent) }
+.key-details :is(label,small) { display:block; margin-top:12px }
+.item .cluster { flex-wrap:wrap; justify-content:flex-end }
+.item .warn { color:var(--bad); font-weight:600 }
+@media(max-width:720px) { .item .cluster { grid-column:1/-1; justify-content:flex-start } }

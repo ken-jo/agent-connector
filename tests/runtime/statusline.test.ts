@@ -343,7 +343,7 @@ describe("runStatusline", () => {
     expect(res.stdout).toBe("one\ntwo");
   });
 
-  it.each(["antigravity-cli", "claude-code", "qwen-code"] as const)(
+  it.each(["antigravity-cli", "claude-code", "droid", "qoder-cli", "qwen-code"] as const)(
     "populates ctx.capabilities for every statusline-supporting host (%s)",
     async (platformId) => {
       const res = await runStatusline({

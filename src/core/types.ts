@@ -73,6 +73,12 @@ export type PlatformId =
   | "open-interpreter"
   | "junie"
   | "mistral-vibe"
+  | "auggie"
+  | "qoder-cli"
+  | "lm-studio"
+  | "android-studio"
+  | "visual-studio-copilot"
+  | "claude-desktop"
   | "synthetic"
   | "unknown";
 
@@ -80,20 +86,19 @@ export type PlatformId =
  * Hook I/O paradigm — the deepest cross-platform divergence (report §4).
  * Canonical shipped sets (keep in sync with src/adapters/registry.ts — this
  * comment once drifted and seeded a docs-wide misclassification):
- *   - "json-stdio" (24): host pipes JSON to a command on stdin, reads
+ *   - "json-stdio" (26): host pipes JSON to a command on stdin, reads
  *     JSON/exit-code back — Claude Code, CodeBuddy (Tencent, a Claude Code
  *     fork), Codex, Cursor, VS Code/JetBrains Copilot, Copilot CLI, Gemini CLI,
  *     Qwen, Kiro, Kimi, Crush, Goose, Hermes, Droid (Factory), Antigravity (+
  *     the agy CLI), Continue, Amazon Q, Grok Build, Grok CLI, Devin, Open
- *     Interpreter (a Codex fork). One universal entrypoint binary handles all of
+ *     Interpreter (a Codex fork), Auggie CLI and Qoder CLI. One universal entrypoint binary handles all of
  *     them.
  *   - "ts-plugin" (8): host loads a JS/TS module exporting lifecycle functions
  *     — OpenCode, MiMoCode (an OpenCode fork), Kilo CLI, Kilo, OMP, OpenClaw,
  *     NemoClaw (an OpenClaw wrapper/fork), Amp (.amp/plugins/*.ts). Framework
  *     generates the module.
- *   - "mcp-only" (10): no hook layer at all — Warp, Cline, Trae, Zed, Freebuff,
- *     Xum, Pi, Windsurf, Junie, Mistral Vibe. Only the MCP
- *     server (or skills surface) is installed; hooks are reported unavailable.
+ *   - "mcp-only" (14): adapters without hook dispatch. A host can provide
+ *     native hooks even when its adapter only registers MCP servers.
  */
 export type HookParadigm = "json-stdio" | "ts-plugin" | "mcp-only";
 
@@ -626,6 +631,14 @@ export interface PlatformCapabilities {
   canInjectSessionContext: boolean;
   /** MCP transports this host can register. */
   transports: Transport[];
+  /** The host UI owns MCP registration, even for supported transports. */
+  manualMcpRegistration?: boolean;
+  /** Optional SDK binding for trusted local extensions, never inferred from MCP. */
+  privateInputDriver?: "pi" | "omp" | "vscode" | "amp";
+  /** Optional editor-side receiver for public prompts when a host omits MCP forms. */
+  interactionReceiver?: "vscode" | "jetbrains";
+  /** Bundled public dialog binding. MCP form support is negotiated per connection. */
+  interactionDriver?: "omp" | "pi" | "amp" | "opencode" | "vscode";
   /**
    * Does this host config support NATIVE ${env:VAR}-style interpolation for the
    * server's secret-bearing fields (command/args/env/url/headers), so the
@@ -1501,6 +1514,8 @@ export interface DetectionSignal {
 }
 
 export interface ChangeRecord {
+  /** Show an instruction for a host that needs an explicit import or removal. */
+  manualStep?: boolean;
   platform: PlatformId;
   action: "create" | "update" | "skip" | "remove" | "warn";
   /** File touched (when applicable). */

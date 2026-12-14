@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Agent Vault</title>
+  <link rel="stylesheet" href="/local.css">
+  <link rel="stylesheet" href="/vault.css">
+  <script defer src="/local.js"></script>
+  <script defer src="/vault.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside id="sidebar">
+      <a class="brand" href="#keys">
+        <svg aria-hidden="true" class="mark" width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="10" fill="currentColor"/>
+          <path d="M10 13a5 5 0 0 1 10 0v6a5 5 0 0 1-5 5M22 19a5 5 0 0 1-10 0v-6a5 5 0 0 1 5-5" stroke="var(--bg)" stroke-width="2.8" stroke-linecap="round"/>
+        </svg>
+        Agent Vault
+      </a>
+      <button type="button" id="close-menu" aria-label="Close navigation">×</button>
+      <nav aria-label="Vault">
+      <div class="nav-title">Workspace</div>
+      <a class="nav-link" href="#keys" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="5"/><path d="m12 12 8 8m-2-2 3-3m-6 0 2-2"/></svg>
+        Keys <span class="count" id="key-count">–</span>
+      </a>
+      <a class="nav-link" href="#approvals">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/></svg>
+        Approvals <span class="count" id="request-count">–</span>
+      </a>
+      <a class="nav-link" href="#activity">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+        Activity
+      </a>
+      <a id="manager" class="nav-link" href="/" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg>Harness Manager ↗</a>
+    </nav>
+      <div class="local">Local workspace</div>
+    </aside>
+    <header class="top">
+      <button type="button" id="menu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <span class="mobile-name">Agent Vault</span>
+      <div class="cluster sync"><span class="scope" id="storage">System key store</span><small id="updated"></small></div>
+      <button type="button" id="theme" aria-label="Switch theme">
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+      </button>
+      <button type="button" id="refresh" aria-label="Refresh vault">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>Refresh
+      </button>
+    </header>
+    <main id="main" tabindex="-1" class="stack">
+      <div class="split heading">
+        <div><h1 id="view-title">API keys</h1><p id="description"></p></div>
+        <button class="primary" id="add" type="button" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add key
+        </button>
+      </div>
+      <div id="problem" class="notice bad" role="alert" hidden></div>
+      <div id="context" class="notice" hidden></div>
+      <div id="summary" role="group" aria-label="Key visibility" hidden></div>
+      <div class="box stack">
+    <div class="tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+        <input id="search" type="search" placeholder="Search by alias or service" aria-label="Search by alias or service" autocomplete="off" spellcheck="false">
+      </label>
+      <select id="sort" aria-label="Sort keys">
+        <option value="recent">Recently updated</option>
+        <option value="alias">Alias A–Z</option>
+        <option value="service">Service A–Z</option>
+      </select>
+      <button type="button" id="reset" hidden>Reset</button>
+      <button type="button" id="clear" hidden>Clear activity</button>
+    </div>
+    <small id="results" role="status"></small>
+    <section id="list" aria-label="Vault items">
+      <div class="empty">Opening vault…</div>
+    </section>
+      </div>
+      <details id="help" class="box">
+        <summary>How does sharing work?</summary>
+        <p>Storage-only keys can be saved and found by alias. To share an alias, ask your agent to open Vault and choose Manage in that session. The agent can find the alias, service and entry ID until you revoke access or the session closes.</p>
+        <p>Brave Search also supports a single search after you review the query. Approving a search does not grant ongoing use.</p>
+      </details>
+    </main>
+  </div>
+  <div id="notice" role="status" hidden></div>
+  <dialog id="modal" aria-labelledby="title">
+    <form id="editor" method="dialog" autocomplete="off">
+      <h2 id="title"></h2>
+      <div id="fields"></div>
+      <p role="alert" id="form-error" hidden></p>
+      <div class="buttons">
+        <button id="cancel" type="button">Cancel</button>
+        <button id="submit" type="submit" class="primary">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+  <noscript>Enable JavaScript to use Agent Vault.</noscript>
+</body>
+</html>

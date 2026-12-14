@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "agent-connector",
-  "description": "SDK and CLI for MCP server authors: declare the server once with defineConnector() and ship a branded package that installs itself into 42 agent hosts (Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf, Zed, Kiro, Warp, OpenCode, …) — native config, hooks, skills, Agent Plugins bundle, per-tool token telemetry.",
+  "description": "SDK and CLI for MCP server authors: declare the server once with defineConnector() and ship a branded package that installs itself into 48 agent hosts (Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf, Zed, Kiro, Warp, OpenCode, …) — native config, hooks, skills, Agent Plugins bundle, per-tool token telemetry.",
   "excludeFolders": [
     "src",
     "tests",

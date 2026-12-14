@@ -68,7 +68,7 @@ import {
   saveMemoryLedger,
   upsertManagedBlockFile,
 } from "../core/managed-block.js";
-import { renderFrontmatterMd } from "./claude-code/render.js";
+import { renderFrontmatterMd, renderSkillMd } from "./claude-code/render.js";
 import type { Adapter, InstallContext, MemoryTarget } from "./spi.js";
 
 /** Content-surface kinds with BaseAdapter default install/uninstall handling. */
@@ -289,6 +289,56 @@ export abstract class BaseAdapter implements Adapter {
   uninstallSkills(ctx: InstallContext): ChangeRecord[] {
     return this.unsupportedSurface(ctx, "skills", ctx.connector.skills.length);
   }
+  /** Standard Agent Skills layout shared by CLI, IDE and export adapters. */
+  protected installSkillsAt(ctx: InstallContext, skillsDir: string): ChangeRecord[] {
+    return this.syncSkillFiles(ctx, skillsDir, "install");
+  }
+
+  protected uninstallSkillsAt(ctx: InstallContext, skillsDir: string): ChangeRecord[] {
+    return this.syncSkillFiles(ctx, skillsDir, "uninstall");
+  }
+
+  private syncSkillFiles(
+    ctx: InstallContext,
+    skillsDir: string,
+    operation: "install" | "uninstall",
+  ): ChangeRecord[] {
+    const { connector, dryRun } = ctx;
+    if (ctx.scope !== "user" && ctx.scope !== "project") {
+      return [{ platform: this.id, action: "skip", detail: `skills unavailable at ${ctx.scope} scope` }];
+    }
+    if (connector.platforms[this.id]?.skills === false) {
+      return [{ platform: this.id, action: "skip", detail: `skills disabled for ${this.id}` }];
+    }
+    if (!connector.skills.length) {
+      return [{ platform: this.id, action: "skip", detail: "connector declares no skills" }];
+    }
+    const changes: ChangeRecord[] = [];
+    for (const skill of connector.skills) {
+      const dir = this.resolveWithin(skillsDir, skill.name);
+      if (!dir) {
+        changes.push({ platform: this.id, action: "warn", detail: `invalid skill name "${skill.name}"` });
+        continue;
+      }
+      const main = join(dir, "SKILL.md");
+      changes.push(operation === "install"
+        ? this.writeContentFile(main, renderSkillMd(skill), dryRun)
+        : this.removeContentFile(main, dryRun));
+      for (const [rel, contents] of Object.entries(skill.resources ?? {})) {
+        const path = this.resolveWithin(dir, rel);
+        if (!path) {
+          changes.push({ platform: this.id, action: "warn", detail: `skill resource "${rel}" escapes the skill dir; skipped` });
+          continue;
+        }
+        changes.push(operation === "install"
+          ? this.writeContentFile(path, contents, dryRun)
+          : this.removeContentFile(path, dryRun));
+      }
+      if (operation === "uninstall") changes.push(this.removeDirIfEmpty(dir, dryRun));
+    }
+    return changes;
+  }
+
   installSubagents(ctx: InstallContext): ChangeRecord[] {
     return this.unsupportedSurface(ctx, "subagents", ctx.connector.subagents.length);
   }
@@ -1375,22 +1425,20 @@ export abstract class BaseAdapter implements Adapter {
 
   doctor(ctx: InstallContext): DiagnosticResult[] {
     const results: DiagnosticResult[] = [];
-    const cfg = this.getServerConfigPath(ctx);
-    results.push(
-      existsSync(cfg)
-        ? { check: `${this.name}: config present`, status: "pass", message: cfg }
-        : {
-            check: `${this.name}: config present`,
-            status: "warn",
-            message: `not found: ${cfg}`,
-            fix: `agent-connector install --targets ${this.id}`,
-            // Only sync-recoverable when the connector actually declares a
-            // server — a re-sync writes the config file only then. For a
-            // serverless (memory/configPatch-only) connector the file is never
-            // created, so marking it fixable would loop it into "still failing".
-            fixable: !!ctx.connector.server,
-          },
-    );
+    if (ctx.connector.server && ctx.connector.platforms?.[this.id]?.server !== false) {
+      const cfg = this.getServerConfigPath(ctx);
+      results.push(
+        existsSync(cfg)
+          ? { check: `${this.name}: config present`, status: "pass", message: cfg }
+          : {
+              check: `${this.name}: config present`,
+              status: "warn",
+              message: `not found: ${cfg}`,
+              fix: `agent-connector install --targets ${this.id}`,
+              fixable: true,
+            },
+      );
+    }
     for (const hc of this.getHealthChecks?.(ctx) ?? []) {
       const r = hc.check();
       results.push({

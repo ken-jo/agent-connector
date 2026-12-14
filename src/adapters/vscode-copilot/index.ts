@@ -218,6 +218,9 @@ export class VSCodeCopilotAdapter extends BaseAdapter implements Adapter {
     canModifyArgs: true,
     canModifyOutput: false,
     canInjectSessionContext: true,
+    privateInputDriver: "vscode",
+    interactionDriver: "vscode",
+    interactionReceiver: "vscode" as const,
     transports: ["stdio", "http", "sse"],
     // Server env/url use VS Code's NATIVE ${env:VAR} interpolation
     // (rewriteEnvRefs) — the token survives into mcp.json, never a baked

@@ -1,3 +1,4 @@
+import { featuredPlatforms, homepageHighlights, homepagePlatforms } from "@/featured-hosts";
 import { Link } from "react-router-dom";
 
 import { Section, SectionHeading } from "@/components/sections/Section";
@@ -11,10 +12,6 @@ import {
   promotedFrontierOssIds,
   type Platform,
 } from "@/data";
-import {
-  publicCoverageCount,
-  publicCoveragePlatforms,
-} from "@/components/coverage-wall/public-coverage";
 
 /**
  * Landing coverage teaser — a lightweight, dependency-free auto-scrolling
@@ -24,7 +21,7 @@ import {
  * (CLI / IDE / Ext). Each name is tinted with the host's brand color
  * (`brandColor[id]` — mid-tone hexes tuned to read on BOTH the dark and light
  * theme backgrounds; see platform-data.ts). A clean 2-tier size scheme: the
- * BIG tier — closed-source frontier hosts PLUS the famous-vendor OSS set
+ * BIG tier — editorial highlights, closed-source frontier hosts PLUS the famous-vendor OSS set
  * (NOTABLE_VENDOR_OSS) — renders larger/bolder; everyone else renders smaller.
  *
  * Two rows scroll horizontally in OPPOSITE directions in a continuous,
@@ -46,16 +43,18 @@ import {
  */
 
 /** Comparator-ordered hosts, split into two interleaved rows of similar length. */
-const ordered: Platform[] = [...publicCoveragePlatforms].sort(byParadigmFamilyName);
+const ordered: Platform[] = [...homepagePlatforms].sort((a, b) =>
+  Number(homepageHighlights.has(b.id)) - Number(homepageHighlights.has(a.id)) ||
+  byParadigmFamilyName(a, b)
+);
 const rowA: Platform[] = ordered.filter((_, i) => i % 2 === 0);
 const rowB: Platform[] = ordered.filter((_, i) => i % 2 === 1);
 
 function HostChip({ platform }: { platform: Platform }) {
   const paradigm = paradigms.find((p) => p.id === platform.paradigm)!;
   const ffShort = formFactorShort(platform.id);
-  // BIG tier: closed-source frontier ∪ famous-vendor OSS — larger + bolder name.
   const isFrontier = "closed" in hostSource[platform.id];
-  const isBig = isFrontier || promotedFrontierOssIds.has(platform.id);
+  const isBig = homepageHighlights.has(platform.id) || isFrontier || promotedFrontierOssIds.has(platform.id);
   return (
     <span
       className={cn(
@@ -65,7 +64,7 @@ function HostChip({ platform }: { platform: Platform }) {
       title={`${platform.name} — ${paradigm.label}`}
     >
       <span style={{ color: brandColor[platform.id] }}>{platform.name}</span>
-      {ffShort ? (
+      {ffShort && !platform.name.toLowerCase().endsWith(" " + ffShort.toLowerCase()) ? (
         <span className="font-mono text-[10px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
           {ffShort}
         </span>
@@ -130,11 +129,11 @@ export function CoverageMarquee() {
         eyebrow="Coverage"
         title={
           <>
-            Works with{" "}
-            <span className="text-gradient">{publicCoverageCount} agents</span>
+            Deploy across{" "}
+            <span className="text-gradient">{featuredPlatforms.length} featured hosts</span>
           </>
         }
-        description="One connector deploys across the agent hosts that matter — CLIs, IDE extensions and desktop apps. Closed-source flagships and every major vendor's agent are listed regardless of star count; only niche independent projects are held back."
+        description={`Explore ${featuredPlatforms.length} featured hosts and compare shared features across other integrations. Check each host’s support for MCP, hooks, skills and other integrations.`}
       />
 
       {/* Edge fade masks: a left/right gradient mask so chips dissolve at the

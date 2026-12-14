@@ -35,7 +35,7 @@ export const verificationLevelLabels: Record<VerificationLevelId, string> = {
 
 export const verificationLevelDescriptions: Record<VerificationLevelId, string> = {
   e2e: "A real host advanced a model turn and the MCP tool call was observed.",
-  "live-runtime": "A real host advanced a headless runtime and fired hooks or loaded MCP, but no model MCP tool-call E2E was observed.",
+  "live-runtime": "A real host advanced a headless runtime and ran an installed skill, fired hooks or loaded MCP, but no model MCP tool-call E2E was observed.",
   "live-accept": "The host accepted or listed the installed MCP config, but auth or model access blocked the final turn.",
   "live-placement": "A real host CLI was installed and driven far enough to verify native placement plus uninstall cleanup, but no offline accept/runtime lane exists.",
   "adapter-placement": "No local host CLI can be driven, but the supported adapter was installed into an isolated HOME/project and cleanly uninstalled.",
@@ -89,7 +89,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "BLOCKED",
     "result": "MCP_INSTALL_VERIFIED_AUTH_BLOCKED",
     "issueOrBlocker": "Cursor turn requires CURSOR_API_KEY before a model MCP tool-call",
-    "evidence": "cursor-agent mcp list listed ac-verify; placement and uninstall clean passed"
+    "evidence": "cursor-agent mcp list listed ac-verify; placement and uninstall clean passed 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "vscode-copilot",
@@ -99,7 +99,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; workspace/user placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "jetbrains-copilot",
@@ -109,7 +109,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; project-scope adapter placement only",
-    "evidence": "verify-host adapter-placement passed with preferred project scope: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed with preferred project scope: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client sent the installed project SKILL.md to the model and verified the random token. Native IDE execution unverified."
   },
   {
     "host": "copilot-cli",
@@ -159,7 +159,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "kilo binary belongs to kilo-cli adapter; Kilo IDE adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "kilo-cli",
@@ -179,7 +179,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "hermes",
@@ -199,7 +199,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "npm nemoclaw 0.1.0 has no bin; adapter placement verified without installing wrong package",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "openclaw",
@@ -219,7 +219,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "zed binary launches the GUI; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "antigravity",
@@ -229,7 +229,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "IDE surface; live CLI coverage is tracked under antigravity-cli",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "antigravity-cli",
@@ -249,7 +249,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "qwen-code",
@@ -275,11 +275,11 @@ export const hostVerificationResults = [
     "host": "pi",
     "installProbe": "PASS_AFTER_FIX",
     "doctorProbe": "PASS",
-    "hostCliSurface": "pi @earendil-works/pi-coding-agent installed in .verify-tools",
+    "hostCliSurface": "Pi CLI 1.10.0",
     "headlessModelMcpE2e": "NOT_RUN",
-    "result": "INSTALL_DOCTOR_VERIFIED_NO_HEADLESS_MODE",
-    "issueOrBlocker": "Pi has no MCP surface at all (adapter writes no MCP config); pi -p exists but there is nothing MCP-shaped to drive; extension/actions placement only",
-    "evidence": "official Pi CLI installed; content fixture prompts/skills/actions/memory placement+uninstall clean passed"
+    "result": "LIVE_RUNTIME_VERIFIED",
+    "issueOrBlocker": "Pi has no native MCP registration. The native skill turn passed.",
+    "evidence": "official Pi CLI installed; content fixture prompts/skills/actions/memory placement+uninstall clean passed 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. Pi CLI 1.10.0 ran /skill:ac-probe and returned the exact random token from the installed skill via the local model relay."
   },
   {
     "host": "omp",
@@ -299,7 +299,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "BLOCKED",
     "result": "MCP_INSTALL_VERIFIED_AUTH_BLOCKED",
     "issueOrBlocker": "Droid model turn is auth-gated before a model MCP tool-call",
-    "evidence": "droid mcp list listed ac-verify; placement and uninstall clean passed"
+    "evidence": "droid mcp list listed ac-verify; placement and uninstall clean passed 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "openhands",
@@ -309,7 +309,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no headless CLI lane: as of 2026-09-07 the openhands-ai and openhands PyPI packages install with no console entrypoint (uv tool install: 'No executables are provided'), so only adapter placement is verified",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "cline",
@@ -329,7 +329,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "amp",
@@ -339,7 +339,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "BLOCKED",
     "result": "MCP_INSTALL_VERIFIED_AUTH_BLOCKED",
     "issueOrBlocker": "amp requires login/API key before model call",
-    "evidence": "amp mcp list shows oh-my-agent-connector server configured"
+    "evidence": "amp mcp list shows oh-my-agent-connector server configured 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "codebuff",
@@ -349,7 +349,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "INSTALL_DOCTOR_VERIFIED_NO_HEADLESS_MODE",
     "issueOrBlocker": "no offline accept verb; mcp list is parsed as an agent prompt and needs auth/runtime boot",
-    "evidence": "codebuff placement+uninstall clean passed"
+    "evidence": "codebuff placement+uninstall clean passed 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "mux",
@@ -359,7 +359,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "crush",
@@ -389,7 +389,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "BLOCKED",
     "result": "MCP_INSTALL_VERIFIED_AUTH_BLOCKED",
     "issueOrBlocker": "q requires login before mcp list/chat model call",
-    "evidence": "q mcp list and q chat --no-interactive return login required"
+    "evidence": "q mcp list and q chat --no-interactive return login required 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "continue",
@@ -409,7 +409,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "no local host CLI accept/runtime lane; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "grok-build",
@@ -419,7 +419,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "PASS",
     "result": "VERIFIED_E2E",
     "issueOrBlocker": "none; Grok reaches MCP tools through its search_tool/use_tool meta-tools and PreToolUse did not fire for use_tool",
-    "evidence": "2026-09-07 local mock OpenAI-compatible provider lane (no API key, isolated HOME, agent-connector install of a probe connector whose stdio MCP server logs every tools/call and whose SDK hooks log every event): GROK_HOME isolated; [model.mock] custom model (api_backend chat_completions) selected via [models].default; grok -p --yolo --output-format json: events.jsonl mcp_server_connected acme-db tools=[acme_query]; model called use_tool(tool_name acme-db__acme_query) -> probe logged tools/call; SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd fired through ~/.grok/hooks/agent-connector.json"
+    "evidence": "2026-12-14 Grok Build 1.0.106 with qwen3.8-flash-next-iq3_xxs via a local OpenAI-compatible relay returned the unique ac_echo result confirmed by the server log. 2026-09-07 local mock OpenAI-compatible provider lane (no API key, isolated HOME, agent-connector install of a probe connector whose stdio MCP server logs every tools/call and whose SDK hooks log every event): GROK_HOME isolated; [model.mock] custom model (api_backend chat_completions) selected via [models].default; grok -p --yolo --output-format json: events.jsonl mcp_server_connected acme-db tools=[acme_query]; model called use_tool(tool_name acme-db__acme_query) -> probe logged tools/call; SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd fired through ~/.grok/hooks/agent-connector.json"
   },
   {
     "host": "grok-cli",
@@ -439,7 +439,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "NOT_RUN",
     "result": "ADAPTER_PLACEMENT_VERIFIED",
     "issueOrBlocker": "remote/service-oriented host; adapter placement only",
-    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it"
+    "evidence": "verify-host adapter-placement passed: isolated install wrote connector id and uninstall removed it 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "open-interpreter",
@@ -459,7 +459,7 @@ export const hostVerificationResults = [
     "headlessModelMcpE2e": "BLOCKED",
     "result": "INSTALL_DOCTOR_VERIFIED_NO_HEADLESS_MODE",
     "issueOrBlocker": "junie --task --provider litellm reached startup but hung on the macOS Keychain availability check (MacOSKeychainStorage; a FallbackFileStorage exists in the jar but is only used when the Keychain reports unavailable, not when it blocks); Junie resolves its home via Java user.home so $HOME isolation does not apply",
-    "evidence": "junie placement+uninstall clean passed; 2026-09-07 headless attempt against a local LiteLLM-shaped mock produced no model request"
+    "evidence": "junie placement+uninstall clean passed; 2026-09-07 headless attempt against a local LiteLLM-shaped mock produced no model request 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   },
   {
     "host": "mistral-vibe",
@@ -470,6 +470,66 @@ export const hostVerificationResults = [
     "result": "VERIFIED_E2E",
     "issueOrBlocker": "none (mcp-only host, no hooks expected)",
     "evidence": "2026-09-07 local mock OpenAI-compatible provider lane (no API key, isolated HOME, agent-connector install of a probe connector whose stdio MCP server logs every tools/call and whose SDK hooks log every event): config.toml [[providers]] backend generic + [[models]] + active_model; vibe -p --yolo: acme-db_acme_query called -> probe logged tools/call"
+  },
+  {
+    "host": "auggie",
+    "installProbe": "PASS",
+    "doctorProbe": "PASS",
+    "hostCliSurface": "Auggie 1.2.3 mcp list --json",
+    "headlessModelMcpE2e": "NOT_RUN",
+    "result": "MCP_INSTALL_VERIFIED_AUTH_BLOCKED",
+    "issueOrBlocker": "No model available in the offline CLI profile",
+    "evidence": "2026-12-14 built CLI install, doctor and uninstall in isolated HOME (user and project, stdio). Native CLI listed the server at both scopes and uninstall was clean. 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
+  },
+  {
+    "host": "qoder-cli",
+    "installProbe": "PASS",
+    "doctorProbe": "PASS",
+    "hostCliSurface": "Qoder CLI 1.1.111 mcp list",
+    "headlessModelMcpE2e": "NOT_RUN",
+    "result": "MCP_INSTALL_VERIFIED_AUTH_BLOCKED",
+    "issueOrBlocker": "Native model setup requires sign-in",
+    "evidence": "2026-12-14 built CLI install, doctor and uninstall in isolated HOME (user and project, stdio). Native CLI listed the server at both scopes and uninstall was clean. 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
+  },
+  {
+    "host": "lm-studio",
+    "installProbe": "PASS",
+    "doctorProbe": "PASS",
+    "hostCliSurface": "Isolated adapter placement",
+    "headlessModelMcpE2e": "NOT_RUN",
+    "result": "ADAPTER_PLACEMENT_VERIFIED",
+    "issueOrBlocker": "Native app and model turn not exercised",
+    "evidence": "2026-12-14 built CLI install, doctor and uninstall in isolated HOME (user, stdio). verify-host confirmed connector ID placement and clean removal at user scope. 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
+  },
+  {
+    "host": "android-studio",
+    "installProbe": "PASS",
+    "doctorProbe": "PASS",
+    "hostCliSurface": "Isolated adapter placement",
+    "headlessModelMcpE2e": "NOT_RUN",
+    "result": "ADAPTER_PLACEMENT_VERIFIED",
+    "issueOrBlocker": "Native app and model turn not exercised",
+    "evidence": "2026-12-14 built CLI install, doctor and uninstall in isolated HOME (user, HTTP in a simulated Android Studio profile). verify-host confirmed connector ID placement and clean removal at user scope. 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
+  },
+  {
+    "host": "visual-studio-copilot",
+    "installProbe": "PASS",
+    "doctorProbe": "PASS",
+    "hostCliSurface": "Isolated adapter placement",
+    "headlessModelMcpE2e": "NOT_RUN",
+    "result": "ADAPTER_PLACEMENT_VERIFIED",
+    "issueOrBlocker": "Native app and model turn not exercised",
+    "evidence": "2026-12-14 built CLI install, doctor and uninstall in isolated HOME (user and project, stdio). verify-host confirmed connector ID placement and clean removal at user scope. 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
+  },
+  {
+    "host": "claude-desktop",
+    "installProbe": "PASS",
+    "doctorProbe": "PASS",
+    "hostCliSurface": "Isolated adapter placement",
+    "headlessModelMcpE2e": "NOT_RUN",
+    "result": "ADAPTER_PLACEMENT_VERIFIED",
+    "issueOrBlocker": "Native app and model turn not exercised",
+    "evidence": "2026-12-14 built CLI install, doctor and uninstall in isolated HOME (user, stdio). verify-host confirmed connector ID placement and clean removal at user scope. 2026-12-14 verify-local-model (qwen3.8-flash-next-iq3_xxs) passed. A test client read installed MCP settings, verified ac_echo in the server log and checked the model reply. Native model turn unverified."
   }
 ] as const satisfies readonly HostVerificationResult[];
 

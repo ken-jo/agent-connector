@@ -31,7 +31,7 @@ export interface ReleaseStatus {
 
 export const releaseStatus = {
   "packageName": "@ken-jo/agent-connector",
-  "localVersion": "0.8.0",
+  "localVersion": "0.9.0",
   "npmLatest": "0.8.0",
   "npmPublishedAt": "2026-09-11T02:25:19.298Z",
   "npmPackageUrl": "https://www.npmjs.com/package/@ken-jo/agent-connector",

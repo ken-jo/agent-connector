@@ -82,6 +82,8 @@ export class PiAdapter extends BaseAdapter implements Adapter {
     canModifyOutput: false,
     canInjectSessionContext: false,
     // No writable MCP config.
+    interactionDriver: "pi",
+    privateInputDriver: "pi",
     transports: [],
     // Content surfaces: prompt-template commands + skills.
     supportsCommands: true,

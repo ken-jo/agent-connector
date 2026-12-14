@@ -1,0 +1,408 @@
+/** Local-only Vault. Only metadata is kept on disk. The native keystore owns values. */
+import { expired, validDetails, type KeyDetails } from "./details.js";
+import { randomUUID } from "node:crypto";
+import {
+  lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import {
+  nativeSecretBackendId, openSecretStore, SECRET_VALUE_MAX_CHARS, secretIndexPath,
+  writePrivateJson, type SecretBackendOptions, type SecretStore,
+} from "../core/secrets.js";
+
+export interface VaultItem {
+  id: string;
+  alias: string;
+  provider: "brave-search" | "generic";
+  updatedAt: string;
+  grants: string[];
+  details?: KeyDetails;
+}
+
+export interface VaultEvent {
+  at: string;
+  action: string;
+  id: string;
+  caller: string;
+}
+
+export class VaultError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "VaultError";
+  }
+}
+
+interface StoredItem extends Omit<VaultItem, "grants"> {
+  /** A new keystore account is staged for every rotation. Never exposed by the UI. */
+  slot: string;
+  /** Only rotating the key or changing this caller's grant invalidates its approvals. */
+  grantedAt: Record<string, string>;
+}
+interface State {
+  version: 1;
+  items: StoredItem[];
+  events: VaultEvent[];
+  /** Crash recovery for a staged or superseded OS account. Never an active slot. */
+  retired?: string;
+}
+
+const SERVICE = "agent-vault";
+const MAX_EVENTS = 500;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const REQUEST_EVENTS = new Set(["approved", "denied", "expired", "success", "failed"]);
+const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "revoked", "updated"]);
+const isId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
+const isProvider = (provider: unknown) => provider === "brave-search" || provider === "generic";
+
+function isCaller(caller: string): boolean {
+  return typeof caller === "string" && /^session-[0-9a-f]{16}$/.test(caller);
+}
+
+function isTimestamp(value: unknown): boolean {
+  return typeof value === "string" && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString() === value;
+}
+
+function validAlias(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && value.length <= 96
+    && !/[\p{Cc}\p{Cf}]/u.test(value);
+}
+function normalize(value: string): string {
+  return value.normalize("NFKC").trim().toLowerCase();
+}
+
+// A permission change and a rotation can occur in the same millisecond. A
+// previously approved action must not become valid again after a re-grant.
+function nextRevision(previous: string): string {
+  return new Date(Math.max(Date.now(), previous ? Date.parse(previous) + 1 : 0)).toISOString();
+}
+
+function validateValue(value: string, alias: string): void {
+  if (typeof value !== "string" || !value.trim() || value.length > SECRET_VALUE_MAX_CHARS
+      || /[\0\r\n]/.test(value) || normalize(alias) === normalize(value)
+      || (value.trim().length >= 8 && normalize(alias).includes(normalize(value)))) {
+    throw new VaultError("invalid-value");
+  }
+}
+
+function itemOf(state: State, id: string): StoredItem {
+  const item = state.items.find(row => row.id === id);
+  if (!item) throw new VaultError("not-found");
+  return item;
+}
+
+function publicItem({ id, alias, provider, updatedAt, grantedAt, details }: StoredItem, caller?: string): VaultItem {
+  return {
+    id, alias, provider,
+    ...(!caller && details ? { details } : {}),
+    updatedAt: caller ? grantedAt[caller] ?? updatedAt : updatedAt,
+    grants: caller ? [caller] : Object.keys(grantedAt),
+  };
+}
+
+function append(state: State, action: string, id: string, caller = "local"): void {
+  if (!EVENTS.has(action) || !(caller === "local" || isCaller(caller)) || !(isId(id) || id === "")) {
+    throw new VaultError("invalid-event");
+  }
+  state.events.unshift({ at: new Date().toISOString(), action, id, caller });
+  if (state.events.length > MAX_EVENTS) state.events.length = MAX_EVENTS;
+}
+
+function isMissing(err: unknown) {
+  return (err as NodeJS.ErrnoException)?.code === "ENOENT";
+}
+
+/** Refuse redirected files and directories even when the link is dangling. */
+function checkPath(path: string, directory: boolean): boolean {
+  try {
+    const info = lstatSync(path);
+    if (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1) throw new VaultError("invalid-storage");
+    return true;
+  } catch (err) {
+    if (isMissing(err)) return false;
+    throw new VaultError("invalid-storage");
+  }
+}
+
+function readState(path: string): State {
+  if (!checkPath(path, false)) return { version: 1, items: [], events: [] };
+  try {
+    const data: State = JSON.parse(readFileSync(path, "utf8"));
+    const valid = data.version === 1 && Array.isArray(data.items) && Array.isArray(data.events)
+      && data.items.every(row => isId(row.id) && isId(row.slot)
+        && (row.details === undefined || validDetails(row.details))
+        && validAlias(row.alias) && isProvider(row.provider) && isTimestamp(row.updatedAt)
+        && row.grantedAt && typeof row.grantedAt === "object" && !Array.isArray(row.grantedAt)
+        && Object.entries(row.grantedAt).every(([caller, at]) => isCaller(caller) && isTimestamp(at)))
+      && (data.retired === undefined || (isId(data.retired) && !data.items.some(row => row.slot === data.retired)))
+      && data.events.every(event => EVENTS.has(event.action) && (event.caller === "local" || isCaller(event.caller))
+        && (isId(event.id) || event.id === "") && isTimestamp(event.at));
+    if (valid) return data;
+  } catch { /* Corruption or read errors must not expose the file contents. */ }
+  throw new VaultError("invalid-storage");
+}
+
+/**
+ * The CLI and each MCP host can run concurrently. Refresh metadata under an
+ * exclusive directory lock, fail busy rather than losing an update, and reclaim
+ * a dead writer's marker only when the recorded process no longer exists.
+ */
+function lock(dir: string): () => void {
+  const token = process.pid + "-" + randomUUID();
+  const marker = join(dir, token);
+  try {
+    mkdirSync(dir, { mode: 0o700 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw new VaultError("invalid-storage");
+    checkPath(dir, true);
+    const files = readdirSync(dir);
+    const owner = files[0];
+    if (files.length !== 1 || !owner || !/^\d+-[a-f0-9-]+$/.test(owner)) throw new VaultError("busy");
+    try {
+      process.kill(Number(owner.split("-")[0]), 0);
+      throw new VaultError("busy");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw new VaultError("busy");
+    }
+    try {
+      unlinkSync(join(dir, owner));
+      rmdirSync(dir);
+      mkdirSync(dir, { mode: 0o700 });
+    } catch { throw new VaultError("busy"); }
+  }
+  try {
+    writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
+  } catch {
+    rmdirSync(dir);
+    throw new VaultError("invalid-storage");
+  }
+  return () => {
+    unlinkSync(marker);
+    rmdirSync(dir);
+  };
+}
+
+type Options = Pick<SecretBackendOptions, "platform" | "exec" | "keychainPath">;
+
+export class VaultStore {
+  private readonly dir: string;
+  private readonly path: string;
+  private readonly native: SecretStore | null;
+
+  constructor(dataRoot: string, options: Options = {}) {
+    this.dir = join(dataRoot, "vault");
+    this.path = join(this.dir, "index.json");
+    const backend = nativeSecretBackendId(options.platform);
+    this.native = backend && backend !== "file"
+      ? openSecretStore({ ...options, connectorId: SERVICE, dataRoot: this.dir, backend })
+      : null;
+  }
+
+  status(): { backend: string; available: boolean } {
+    const backend = this.native?.backend ?? "unsupported";
+    try {
+      return { backend, available: this.native?.availability().ok ?? false };
+    } catch {
+      return { backend, available: false };
+    }
+  }
+
+  private state(): State {
+    checkPath(this.dir, true);
+    return readState(this.path);
+  }
+
+  /** The SDK honors a recorded backend on reads. Never accept a file override. */
+  private keystore(): SecretStore {
+    if (!this.native) throw new VaultError("backend-unavailable");
+    const path = secretIndexPath(this.dir, SERVICE);
+    checkPath(join(this.dir, "secrets"), true);
+    if (checkPath(path, false)) {
+      try {
+        const index = JSON.parse(readFileSync(path, "utf8"));
+        if (index.connectorId !== SERVICE || index.version !== 1 ||
+            !Object.values(index.entries).every(row => (row as { backend: string }).backend === this.native!.backend)) {
+          throw new VaultError("invalid-storage");
+        }
+      } catch { throw new VaultError("invalid-storage"); }
+    }
+    return this.native;
+  }
+
+  private exclusive<T>(use: (state: State) => T): T {
+    try {
+      checkPath(this.dir, true);
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      const release = lock(join(this.dir, "write.lock"));
+      try {
+        return use(this.state());
+      } finally { release(); }
+    } catch (err) {
+      if (err instanceof VaultError) throw err;
+      // No backend-specific stderr or OS details cross the Vault boundary.
+      throw new VaultError("store-failed");
+    }
+  }
+
+  private update<T>(change: (state: State) => T): T {
+    return this.exclusive(state => {
+      const result = change(state);
+      writePrivateJson(this.path, state);
+      return result;
+    });
+  }
+
+  list(): VaultItem[] {
+    return this.state().items.map(item => publicItem(item));
+  }
+
+  search(caller: string, query: string, usableOnly = false): VaultItem[] {
+    if (!isCaller(caller) || typeof query !== "string" || query.length > 128) throw new VaultError("invalid-query");
+    const term = normalize(query);
+    return this.state().items.filter(item => (!usableOnly || !expired(item.details)) && Object.hasOwn(item.grantedAt, caller)
+      && (normalize(item.alias).includes(term) || item.provider.includes(term)))
+      .map(item => publicItem(item, caller));
+  }
+
+  create(alias: string, provider: VaultItem["provider"], value: string, details?: unknown): VaultItem {
+    if (!validAlias(alias) || !isProvider(provider)) throw new VaultError("invalid-item");
+    validateValue(value, alias);
+    return this.save({ id: randomUUID(), alias: alias.trim().normalize("NFC"), provider }, value, details);
+  }
+
+  updateDetails(id: string, details: unknown, revision: unknown): void {
+    if (!validDetails(details)) throw new VaultError("invalid-details");
+    this.update(state => {
+      const item = itemOf(state, id);
+      if (item.updatedAt !== revision) throw new VaultError("access-changed");
+      item.details = details;
+      item.updatedAt = nextRevision(item.updatedAt);
+      for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
+      append(state, "updated", id);
+    });
+  }
+
+  rotate(id: string, value: string, details?: unknown): VaultItem {
+    if (!isId(id)) throw new VaultError("not-found");
+    return this.save(id, value, details);
+  }
+
+  // The OS store and our JSON index cannot commit atomically. Retry after an
+  // interruption only on the next key mutation, never on metadata-only reads.
+  private recover(state: State, native: SecretStore): void {
+    if (!state.retired) return;
+    native.delete(state.retired);
+    delete state.retired;
+    writePrivateJson(this.path, state);
+  }
+
+  /** Stage a fresh account so failed saves leave an existing key intact. */
+  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider">, value: string, details?: unknown): VaultItem {
+    return this.exclusive(state => {
+      const item: StoredItem = typeof target === "string"
+        ? itemOf(state, target)
+        : { ...target, grantedAt: {}, slot: "", updatedAt: "" };
+      validateValue(value, item.alias);
+      if (details !== undefined) {
+        if (!validDetails(details)) throw new VaultError("invalid-details");
+        item.details = details;
+      }
+      if (item.details) {
+        for (const label of [...item.details.tags, ...item.details.scopes]) validateValue(value, label);
+      }
+      if (!item.slot && state.items.some(row => normalize(row.alias) === normalize(item.alias))) {
+        throw new VaultError("duplicate-alias");
+      }
+      const native = this.keystore();
+      this.recover(state, native);
+      const previous = item.slot;
+      const slot = randomUUID();
+      writePrivateJson(this.path, { ...state, retired: slot });
+      try {
+        native.set(slot, value);
+        if (!previous) state.items.push(item);
+        item.slot = slot;
+        item.updatedAt = nextRevision(item.updatedAt);
+        for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
+        append(state, previous ? "rotated" : "created", item.id);
+        if (previous) state.retired = previous;
+        writePrivateJson(this.path, state);
+      } catch (err) {
+        try { native.delete(slot); } catch { /* preserve the original error */ }
+        throw err;
+      }
+      try { this.recover(state, native); } catch { /* durable retry on the next key mutation */ }
+      return publicItem(item);
+    });
+  }
+
+  delete(id: string): void {
+    this.update(state => {
+      const item = itemOf(state, id);
+      const native = this.keystore();
+      this.recover(state, native);
+      native.delete(item.slot);
+      state.items = state.items.filter(row => row.id !== id);
+      append(state, "deleted", id);
+    });
+  }
+
+  grant(id: string, caller: string): VaultItem {
+    return this.setGrant(id, caller, true);
+  }
+
+  revoke(id: string, caller: string): VaultItem {
+    return this.setGrant(id, caller, false);
+  }
+
+  private setGrant(id: string, caller: string, grant: boolean): VaultItem {
+    if (!isCaller(caller)) throw new VaultError("invalid-caller");
+    return this.update(state => {
+      const item = itemOf(state, id);
+      if (Object.hasOwn(item.grantedAt, caller) !== grant) {
+        item.updatedAt = nextRevision(item.updatedAt);
+        if (grant) item.grantedAt[caller] = item.updatedAt;
+        else delete item.grantedAt[caller];
+        append(state, grant ? "granted" : "revoked", id, caller);
+      }
+      return publicItem(item, grant ? caller : undefined);
+    });
+  }
+
+  activity(): VaultEvent[] {
+    return this.state().events.map(({ at, action, id, caller }) => ({ at, action, id, caller }));
+  }
+
+  clearActivity(): void {
+    this.update(state => { state.events = []; });
+  }
+
+  record(action: string, id: string, caller: string): void {
+    if (!isCaller(caller) || !REQUEST_EVENTS.has(action)) {
+      throw new VaultError("invalid-event");
+    }
+    this.update(state => append(state, action, id, caller));
+  }
+
+  /** Internal to an approved provider action. Never return credentials over MCP. */
+  withSecret<T>(id: string, fn: (value: string) => T, approval?: { caller: string; updatedAt: string }): T {
+    return this.exclusive(state => {
+      const item = itemOf(state, id);
+      if (expired(item.details)) throw new VaultError("key-expired");
+      if (approval && (item.provider !== "brave-search" || !isCaller(approval.caller)
+        || !Object.hasOwn(item.grantedAt, approval.caller)
+        || item.grantedAt[approval.caller] !== approval.updatedAt)) {
+        throw new VaultError("access-changed");
+      }
+      let value: string | null;
+      try {
+        value = this.keystore().get(item.slot);
+      } catch {
+        throw new VaultError("backend-unavailable");
+      }
+      if (!value) throw new VaultError("not-found");
+      return fn(value);
+    });
+  }
+}

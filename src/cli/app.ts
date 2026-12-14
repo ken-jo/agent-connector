@@ -181,6 +181,7 @@ function classifySurface(c: ChangeRecord): Surface {
   if (detail.startsWith("backed up") || detail.includes("backup")) return "backup";
   // MCP server entry: mcpServers.<id> / mcp_servers.<id> / mcp.servers.<id>.
   if (/^mcp[._]?servers?\./.test(detail) || detail.startsWith("mcp.")) return "mcp";
+  if (c.platform === "visual-studio-copilot" && detail.startsWith("servers.")) return "mcp";
   // Normalized + native hook entries: hooks.<Event> (case varies per host).
   if (detail.startsWith("hooks.") || detail.startsWith("hook ")) return "hooks";
   if (detail.includes("nativehooks")) return "hooks";
@@ -235,6 +236,7 @@ interface HostGroup {
   summary: string;
   paths: string[];
   warnings: string[];
+  manualSteps: string[];
 }
 
 /**
@@ -303,7 +305,7 @@ function groupByHost(changes: ChangeRecord[], verb: Verb): HostGroup[] {
       // Nothing real changed: surface a skip reason (or note the incidental
       // backup) for context.
       const reason =
-        recs.find((c) => c.action === "skip")?.detail ??
+        recs.find((c) => c.action === "skip" && !c.manualStep)?.detail ??
         (written.length > 0 ? "already current (re-backed-up only)" : "no changes");
       summary = verb === "uninstall" ? `nothing to remove (${reason})` : `unchanged (${reason})`;
     }
@@ -317,7 +319,8 @@ function groupByHost(changes: ChangeRecord[], verb: Verb): HostGroup[] {
     ];
     const warnings = warned.map((c) => c.detail);
 
-    groups.push({ platform, status, summary, paths, warnings });
+    const manualSteps = recs.filter(c => c.manualStep).map(c => c.detail);
+    groups.push({ platform, status, summary, paths, warnings, manualSteps });
   }
   return groups;
 }
@@ -391,6 +394,7 @@ export function renderInstallResult(result: InstallResult, verb: Verb): string {
       const gap = pathsCol === "" ? "" : "  ";
       const summaryCol = pathsCol === "" ? g.summary : g.summary.padEnd(26) + gap;
       lines.push(`  ${glyph} ${name}   ${summaryCol}${pathsCol}`.trimEnd());
+      for (const step of g.manualSteps) lines.push(`      → ${step}`);
       for (const w of g.warnings) lines.push(`      ! ${w}`);
     }
   }
@@ -465,7 +469,18 @@ export function renderInstallResult(result: InstallResult, verb: Verb): string {
 type CommandModule = { run: (argv: string[]) => Promise<number> | number };
 
 /** Lazy command loaders — keyed by the first positional. Imported on demand. */
+function localCommand(mode: "manager" | "vault" | "manager-mcp" | "vault-mcp") {
+  return async () => {
+    const { runLocal } = await import("./commands/local.js");
+    return { run: (argv: string[]) => runLocal(mode, argv) };
+  };
+}
+
 const COMMANDS: Record<string, () => Promise<CommandModule>> = {
+  manager: localCommand("manager"),
+  vault: localCommand("vault"),
+  "manager-mcp": localCommand("manager-mcp"),
+  "vault-mcp": localCommand("vault-mcp"),
   detect: () => import("./commands/detect.js"),
   install: () => import("./commands/install.js"),
   uninstall: () => import("./commands/uninstall.js"),
@@ -513,6 +528,10 @@ export const DEFAULT_PROGRAM_NAME = "agent-connector";
  * root help tells users to run.
  */
 const COMMAND_USAGE: Record<string, string> = {
+  manager: "manager [--project <dir>] [--no-open]",
+  vault: "vault [--no-open] | vault tui | vault add <public-alias> [generic|brave-search]",
+  "manager-mcp": "manager-mcp [--project <dir>]",
+  "vault-mcp": "vault-mcp",
   detect: "detect [--json] [--project <dir>]",
   install:
     "install [<source>] [--method direct|marketplace] [--connector <source>] [--scope user|project] [--targets a,b] [--project <dir>] [--dry-run] [--force] [--quiet]\n" +
@@ -566,6 +585,10 @@ function buildUsage(programName: string): string {
 usage: ${programName} <command> [flags]
 
 commands:
+  manager      Open Harness Manager for local MCP settings, inventory, health, usage and Vault.
+  vault        Manage local keys. Use vault tui for incoming requests or vault add <public-alias>.
+  manager-mcp  Serve read-only inventory and usage tools over stdio.
+  vault-mcp    Serve Vault requests over stdio with approvals in the local browser.
   detect       List the AI-agent platforms installed on this machine.
   install      Deploy a connector across its target platforms (--method direct writes host config; --method marketplace drives the host's plugin install).
   uninstall    Remove a connector's registrations (--method auto reverses whichever method is actually installed).

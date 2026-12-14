@@ -8,18 +8,11 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { Nav } from "@/components/sections/Nav";
 import { Hero } from "@/components/sections/Hero";
 import { Audiences } from "@/components/sections/Audiences";
-import { Pillars } from "@/components/sections/Pillars";
-import { Surfaces } from "@/components/sections/Surfaces";
 import { CoverageMarquee } from "@/components/sections/CoverageMarquee";
-import { InstallMethods } from "@/components/sections/InstallMethods";
-import { Efficiency } from "@/components/sections/Efficiency";
-import { WriteOnceTabs } from "@/components/sections/WriteOnceTabs";
-import { Telemetry } from "@/components/sections/Telemetry";
-import { Cli } from "@/components/sections/Cli";
-import { HowItWorks } from "@/components/sections/HowItWorks";
+import "@/components/product/product.css";
 import { Footer } from "@/components/sections/Footer";
 
-const LANDING_TITLE = "agent-connector — Deploy one MCP to every agent host";
+const LANDING_TITLE = "agent-connector — Manage your agents. Ship integrations across hosts";
 
 export function Landing() {
   const { hash } = useLocation();
@@ -44,26 +37,13 @@ export function Landing() {
   }, [hash]);
 
   return (
-    <div className="relative min-h-dvh bg-background">
+    <div className="ac-product relative min-h-dvh bg-background">
       <SkipLink />
       <Nav />
       <main id="main-content" tabIndex={-1} className="outline-none">
         <Hero />
-        <Efficiency />
-        {/* Lightweight auto-scrolling coverage marquee in the old Platforms
-            slot — the detailed rank-tier wall + filter now lives at
-            /docs/dev/platforms (linked from here). */}
-        <CoverageMarquee />
-        <Pillars />
-        <Surfaces />
-        <WriteOnceTabs />
-        <Telemetry />
-        <Cli />
-        {/* "Who it's for" sits directly above "Two ways in": pick your track,
-            then see how each track gets in. */}
         <Audiences />
-        <InstallMethods />
-        <HowItWorks />
+        <CoverageMarquee />
       </main>
       <Footer />
     </div>

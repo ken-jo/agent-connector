@@ -45,11 +45,12 @@ describe("capabilitiesOf", () => {
 });
 
 describe("hostsSupporting", () => {
-  it("statusline hosts are antigravity-cli + claude-code + droid + qwen-code (sorted)", async () => {
+  it("lists all command-based statusline hosts in order", async () => {
     expect(await hostsSupporting("statusline")).toEqual([
       "antigravity-cli",
       "claude-code",
       "droid",
+      "qoder-cli",
       "qwen-code",
     ]);
   });

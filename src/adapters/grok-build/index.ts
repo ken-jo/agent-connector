@@ -49,11 +49,8 @@
  * DETECTION / THE ~/.grok COLLISION
  * `grok-cli` (community) stores everything in `~/.grok/user-settings.json`;
  * Grok Build stores everything under `$GROK_HOME` with `config.toml` as its
- * user config. Detecting either on the bare DIRECTORY would misreport the other
- * as installed, so each adapter claims the dir only when the sibling's
- * exclusive marker is absent (the same bow-out hardening the openclaw/nemoclaw
- * pair uses). Marker files: Grok Build `config.toml`, Grok CLI
- * `user-settings.json`.
+ * user config. The official installer also places a binary under bin/.
+ * A shared directory alone cannot distinguish the two distributions.
  *
  * HOOK EVENTS (crates/codegen/xai-grok-hooks/src/event.rs, HookEventName)
  * Grok fires PascalCase names 1:1 with ours for twelve of the thirteen canonical
@@ -338,12 +335,6 @@ export class GrokBuildAdapter extends BaseAdapter {
 
   // ── Detection ──────────────────────────────────────────────────────────
 
-  /**
-   * Grok Build is installed when its OWN marker file exists, or when a config
-   * dir exists that is not merely the community Grok CLI's `~/.grok`. The
-   * sibling bow-out is what keeps the two products' shared default directory
-   * from cross-reporting (see the header).
-   */
   detectInstalled(projectDir: string): DetectedPlatform {
     const userDir = this.userConfigDir();
     const projDir = join(projectDir, ".grok");
@@ -354,8 +345,9 @@ export class GrokBuildAdapter extends BaseAdapter {
     const siblingOnly =
       existsSync(join(userDir, "user-settings.json")) && !existsSync(userCfg);
 
-    const userInstalled = existsSync(userCfg) || (existsSync(userDir) && !siblingOnly);
-    const projInstalled = existsSync(projCfg) || existsSync(projDir);
+    const binary = join(userDir, "bin", process.platform === "win32" ? "grok.exe" : "grok");
+    const userInstalled = existsSync(userCfg) || existsSync(binary);
+    const projInstalled = existsSync(projCfg);
     const installed = userInstalled || projInstalled;
     const scope = projInstalled && !userInstalled ? "project" : "user";
     const configPath = scope === "project" ? projCfg : userCfg;
@@ -369,10 +361,10 @@ export class GrokBuildAdapter extends BaseAdapter {
       configPath,
       scope,
       reason: installed
-        ? `found Grok Build config dir (${scope})`
+        ? `found Grok Build installation (${scope})`
         : siblingOnly
           ? `${userDir} holds only the community Grok CLI's user-settings.json`
-          : `no .grok config dir at ${userDir} or ${projDir}`,
+          : `no Grok Build marker at ${userDir} or ${projDir}`,
       confidence: installed ? "high" : "low",
     };
   }

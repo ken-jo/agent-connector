@@ -189,9 +189,15 @@ describe.skipIf(!posix)("README footprint facts are measured, not typed", () => 
     console.log(`[footprint] per-host project-scope: ${JSON.stringify(fp.project.perHost)}`);
   }, 180_000);
 
-  it("every registered host takes the example at one scope or the other", () => {
+  it("every compatible host takes the stdio example at one scope or the other", async () => {
     for (const factory of ADAPTER_REGISTRY) {
       const n = (fp.user.perHost[factory.id] ?? 0) + (fp.project.perHost[factory.id] ?? 0);
+      if (factory.id === "android-studio") {
+        // The example has neither a remote URL nor a skill or memory declaration.
+        expect((await factory.load()).capabilities.transports).not.toContain("stdio");
+        expect(n).toBe(0);
+        continue;
+      }
       expect(n, `${factory.id} received no file at either scope`).toBeGreaterThan(0);
     }
   });

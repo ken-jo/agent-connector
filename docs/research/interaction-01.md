@@ -1,0 +1,20 @@
+# 주요 호스트 대화창 조사 1 · 10개
+
+2026-12-14 · [주요 호스트 목록](../../site/src/featured-hosts.ts)
+
+- **폼**은 MCP 서버가 작업 도중 클라이언트에 일반 입력을 요청하는 경로다. 기능 선언과 실행 중인 클라이언트의 응답을 모두 확인한다. 아래에서 ‘미확인’은 조사한 자료만으로 해당 경로를 판정하기 어렵다는 의미다.
+- 확인과 승인에는 명시적인 예·아니요 필드, 선택에는 허용 목록을 둔다. 빈 폼 수락, 시간 초과, 취소, 도구 실행 허용 설정을 사용자 승인으로 처리하지 않는다. 자동 모드에서는 응답만으로 직접 승인 여부를 판정할 수 없다.
+- [MCP elicitation 사양](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation)에 따라 비밀번호와 API 키는 일반 폼에서 수집하지 않는다. 아래 마스킹 열은 로컬 확장이 비밀 입력을 직접 받아 저장할 수 있는 API의 조사 결과다. 일반 채팅 입력, 설정 페이지의 암호 표시, 모델의 질문 도구는 제외했다.
+
+| 호스트 ID | MCP 폼 근거 | 승인·선택·확인의 호스트 내부 경로 및 제한 | 비밀 입력 마스킹 |
+|---|---|---|---|
+| `claude-code` | [Anthropic 가이드](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/mcp-server-dev/skills/build-mcp-server/references/elicitation.md)에서 2.1.76 이후 폼과 URL 요청을 설명한다. | 대화형 CLI 폼을 우선 검토한다. [Elicitation 훅](https://code.claude.com/docs/en/hooks#elicitation)이 표시 전에 응답할 수 있어 자동 처리 정책을 확인한다. | 미확인 |
+| `codex` | [Codex TUI 폼 구현](https://github.com/openai/codex/blob/8b7448bd1489ccff187abb4d59a35809f9fd020d/codex-rs/tui/src/bottom_pane/mcp_server_elicitation.rs)에서 요청 해석과 사용자 응답 처리를 확인했다. | 대화형 TUI의 선택 항목과 불리언 필드를 사용한다. 별도 앱 서버 클라이언트는 자체 응답 구현도 확인해야 한다. | 미확인 |
+| `cursor` | [Cursor 변경 기록](https://cursor.com/changelog/page/15)에 MCP 구조화 입력 지원이 명시됐다. | 편집기에서 선택·확인 폼을 시도할 수 있다. [Agents 창](https://forum.cursor.com/t/mcp-elicitation-does-not-render-in-the-cursor-agents-window-on-macos/162243)과 [CLI](https://forum.cursor.com/t/cursor-agent-declares-mcp-form-elicitation-but-declines-every-elicitation-create-without-showing-it/177509)에는 별도 표시 문제 제보가 있다. | 미확인 |
+| `vscode-copilot` | [VS Code 1.112 변경 기록](https://code.visualstudio.com/updates/v1_112)에 MCP 폼 UI가 명시됐다. | 일반 MCP 폼을 사용할 수 있다. 직접 설치한 로컬 확장은 [VS Code API](https://code.visualstudio.com/api/references/vscode-api)의 `showQuickPick`과 모달 메시지로 선택 및 확인을 구현할 수 있다. | [확장 API](https://code.visualstudio.com/api/references/vscode-api#InputBoxOptions)의 `showInputBox({ password: true })`. 실행 위치 확인 필요 |
+| `copilot-cli` | [공식 변경 기록](https://github.com/github/copilot-cli/blob/ec33a3025ed18084949a1efb16dd63517bec88be/changelog.md#L2212)에 MCP 폼 처리 기록이 있다. | 대화형 폼 사용 후보. [Autopilot 변경 기록](https://github.com/github/copilot-cli/blob/ec33a3025ed18084949a1efb16dd63517bec88be/changelog.md#L4303)에 자동 처리 동작이 있어 민감한 승인 근거로 쓰지 않는다. | 미확인 |
+| `warp` | [MCP 런타임](https://github.com/warpdotdev/warp/blob/517d1146e80c4e60b28fa9c920c2320ec0e92c5d/crates/mcp/src/runtime.rs#L922)에서 폼 처리 경로 미확인 | [설정 파일 변경 및 실행 승인](https://docs.warp.dev/agents/capabilities/mcp/)은 Warp 정책에서 제어한다. 커넥터가 임의의 선택·확인창을 띄우는 API는 미확인이다. | 미확인 |
+| `opencode` | [Core 클라이언트](https://github.com/anomalyco/opencode/blob/5b0d2b4e016fa9f1e8ccced2499e2e2aa2a71e19/packages/core/src/mcp/client.ts#L240)에 폼 처리 인터페이스가 있다. | [TUI 플러그인](https://opencode.ai/docs/build/plugins/cli/)에서 `context.ui.dialog.confirm`, `select`, `alert`를 직접 호출할 수 있다. [빈 폼 자동 수락 제보](https://github.com/anomalyco/opencode/issues/63463)를 고려해 결정 필드를 필수로 둔다. | 일반 `prompt`의 비밀 입력 옵션 미확인 |
+| `droid` | [릴리스 노트](https://docs.factory.com/changelog/release-notes)에 중단된 MCP 입력 요청 재개가 있다. 필드별 범위는 미확인이다. | [훅](https://docs.factory.com/harness/hooks)의 `elicitation_dialog`는 알림이다. [세션 API](https://docs.factory.com/api-reference/sessions)의 도구 승인과 AskUser 응답은 자체 형식이다. | 미확인 |
+| `kilo` | [확장 아키텍처](https://kilo.ai/docs/contributing/architecture/vscode-extension)가 공유하는 [CLI 런타임](https://github.com/Kilo-Org/kilocode/blob/a360e0ee2a86c9bfab2aa46565dfe7e2571c75a1/packages/opencode/src/mcp/index.ts#L57-L68)에서 폼 선언은 비활성이다. | 별도 VS Code 확장은 편집기 API에 접근할 수 있다. Kilo의 MCP 요청을 그 확장에 전달하는 연결부는 별도로 필요하다. | Kilo 자체 미확인 |
+| `cline` | [VS Code용 MCP 클라이언트](https://github.com/cline/cline/blob/df56020eed56a6f375e39f04746968d41d0b4df6/apps/vscode/src/services/mcp/McpHub.ts#L473)가 빈 capability 객체를 전달한다. | [도구별 자동 승인](https://github.com/cline/cline/blob/df56020eed56a6f375e39f04746968d41d0b4df6/apps/vscode/src/services/mcp/McpHub.ts#L891-L901)과 임의 폼 요청은 구분한다. 별도 VS Code 확장을 쓰려면 연결부가 필요하다. | Cline 자체 미확인 |

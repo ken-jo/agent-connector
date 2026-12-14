@@ -329,6 +329,30 @@ export const ADAPTER_REGISTRY: readonly AdapterFactory[] = [
     id: "mistral-vibe",
     load: () => import("./mistral-vibe/index.js").then((m) => m.default),
   },
+  {
+    id: "auggie",
+    load: () => import("./auggie/index.js").then((m) => m.default),
+  },
+  {
+    id: "qoder-cli",
+    load: () => import("./qoder-cli/index.js").then((m) => m.default),
+  },
+  {
+    id: "lm-studio",
+    load: () => import("./lm-studio/index.js").then((m) => m.default),
+  },
+  {
+    id: "android-studio",
+    load: () => import("./android-studio/index.js").then((m) => m.default),
+  },
+  {
+    id: "visual-studio-copilot",
+    load: () => import("./visual-studio-copilot/index.js").then((m) => m.default),
+  },
+  {
+    id: "claude-desktop",
+    load: () => import("./claude-desktop/index.js").then((m) => m.default),
+  },
 ];
 
 /** O(1) lookup index, built once at module-load time. */

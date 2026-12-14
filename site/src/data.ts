@@ -40,9 +40,9 @@ export const paradigms: Paradigm[] = [
   {
     id: "mcp-only",
     label: "mcp-only",
-    short: "MCP registration only",
+    short: "No hook dispatch",
     description:
-      "No hook layer on these hosts — we install the MCP server (or, on Pi, the skills surface) and detection reports that hooks are unavailable here.",
+      "These adapters skip hook dispatch. Check each host’s card for the supported features.",
     dot: "bg-cyan-500",
   },
   {
