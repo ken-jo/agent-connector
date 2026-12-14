@@ -105,7 +105,10 @@ describe("local manager inventory", () => {
   });
 
   it("reads YAML, TOML and JSONC array, nested, object and string registrations", async () => {
-    write(join(home, ".config/goose/config.yaml"), "extensions:\n  builtin:\n    type: builtin\n  demo:\n    type: streamable_http\n    uri: https://example.invalid\n");
+    const goose = process.platform === "win32"
+      ? join(home, "AppData/Roaming/Block/goose/config/config.yaml")
+      : join(home, ".config/goose/config.yaml");
+    write(goose, "extensions:\n  builtin:\n    type: builtin\n  demo:\n    type: streamable_http\n    uri: https://example.invalid\n");
     write(join(home, ".continue/config.yaml"), "mcpServers:\n  - name: docs\n    command: node\n");
     write(join(home, ".codex/config.toml"), '[mcp_servers.alpha]\ncommand = "node"\n');
     write(join(home, ".vibe/config.toml"), '[[mcp_servers]]\nname = "beta"\ncommand = "node"\n');

@@ -29,6 +29,7 @@ import { tempDir } from "../support/env.js";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { androidStudioConfigRoot } from "../../src/adapters/android-studio/index.js";
 import { ADAPTER_REGISTRY } from "../../src/adapters/registry.js";
 import type { Adapter, InstallContext } from "../../src/adapters/spi.js";
 import { defineConnector } from "../../src/core/define-connector.js";
@@ -114,6 +115,13 @@ function buildCtx(connector: ResolvedConnector): InstallContext {
  * in that case there is simply no fixture to create.
  */
 function createHostConfigFixture(adapter: Adapter, ctx: InstallContext): void {
+  // A real installation has a versioned profile. The diagnostic placeholder
+  // used before first launch is not a valid Windows directory name.
+  if (adapter.id === "android-studio") {
+    const root = androidStudioConfigRoot();
+    if (!root.startsWith(tmp + sep)) throw new Error("Profile root escaped sandbox");
+    mkdirSync(join(root, "AndroidStudio2026.1"), { recursive: true });
+  }
   let path: string;
   try {
     path = adapter.getServerConfigPath(ctx);
