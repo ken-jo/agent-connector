@@ -8,7 +8,7 @@
 
 **For users** · Compare local MCP registrations, skills and hooks in [Harness Manager](docs/LOCAL-MANAGER.md).
 Use [Agent Vault](docs/LOCAL-MANAGER.md#agent-vault) to save API keys in a private terminal or local window.
-Run `npx @ken-jo/agent-connector@latest manager` or `npx @ken-jo/agent-connector@latest vault`.
+Open the [Manager quick start](https://agent-connector.ai/users/manager#start) or [Vault quick start](https://agent-connector.ai/users/vault#start) for the current launch command.
 For a quick [token report](#token-telemetry--usage),
 run `npx @ken-jo/agent-connector usage report`.
 

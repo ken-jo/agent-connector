@@ -1,3 +1,4 @@
+import { localLaunch } from "@/local-launch";
 import { useEffect, useState } from "react";
 import { ArrowRight, ArrowUpRight, ChevronRight, Monitor, Terminal, WandSparkles } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -57,7 +58,7 @@ function LaunchApp({ command }: { command: "manager" | "vault" }) {
           <button type="button" aria-pressed={!terminal} onClick={() => setTerminal(false)}>Local window</button>
           <button type="button" aria-pressed={terminal} onClick={() => setTerminal(true)}>Private terminal</button>
         </div>}
-        <Command value={`npx @ken-jo/agent-connector@latest ${terminal ? "vault add work-api" : command}`} />
+        <Command value={localLaunch(terminal ? "vault add work-api" : command)} />
         <p className="ac-caption">{terminal
           ? "Replace work-api with a public alias. This saves a generic key. Type the value only at the hidden prompt in your own terminal."
           : "Keep the process running while the local window is open. Press Ctrl+C to stop it."}</p>
