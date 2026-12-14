@@ -315,7 +315,7 @@ describe("antigravity MCP render", () => {
   // GENUINELY-BOTH it(): compares the IDE adapter's fresh user default against the
   // CLI adapter's to prove they DIFFER (antigravity/ vs config/). Kept in the IDE
   // file per the migration rule for compare-both assertions; the CLI side's own
-  // install + prefer-existing behaviour is exercised in antigravity-cli.test.ts.
+  // install + path isolation is exercised in antigravity-cli.test.ts.
   it("IDE adapter's fresh USER default (antigravity/) DIFFERS from the CLI adapter's (config/)", () => {
     const home = freshProject("ac-antig-vscli-userorder-");
     const ctx = buildCtx(home, stdioConnector(), "user");

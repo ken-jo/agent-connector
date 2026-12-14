@@ -18,6 +18,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { Route, Routes, StaticRouter } from "react-router";
 
+import { DocsChooser } from "@/components/docs/DocsChooser";
+import { CoveragePage } from "@/components/coverage-wall/CoveragePage";
+import { Landing } from "@/components/Landing";
+import ProductPage from "@/components/product/ProductPage";
+import type { ProductRoute } from "@/product-routes";
 import { AgentArchitecturePage } from "@/components/agents/AgentArchitecturePage";
 import { blogPostBySlug } from "@/components/blog/blog-data";
 import { sectionRegistry } from "@/components/docs/DocsContent";
@@ -108,4 +113,15 @@ export function renderAgentsPage(route: string): string | null {
     </StaticRouter>,
   );
   return html.length > 0 ? html : null;
+}
+
+export function renderProductPage(route: ProductRoute | "/" | "/docs" | "/coverage"): string {
+  return renderToStaticMarkup(
+    <StaticRouter location={route}>
+      {route === "/" ? <Landing />
+        : route === "/docs" ? <DocsChooser />
+        : route === "/coverage" ? <CoveragePage />
+        : <ProductPage route={route} />}
+    </StaticRouter>,
+  );
 }

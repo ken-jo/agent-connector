@@ -4,14 +4,19 @@
 
 # agent-connector
 
-### Deploy one MCP to every agent host.
+### Manage your agents. Ship integrations across hosts.
 
-**Focus on the implementation, not the distribution.**
+**For users** · Compare local MCP registrations, skills and hooks in [Harness Manager](docs/LOCAL-MANAGER.md).
+Use [Agent Vault](docs/LOCAL-MANAGER.md#agent-vault) to save API keys in a private terminal or local window.
+Run `npx @ken-jo/agent-connector@latest manager` or `npx @ken-jo/agent-connector@latest vault`.
+For a quick [token report](#token-telemetry--usage),
+run `npx @ken-jo/agent-connector usage report`.
 
-Write your server + hooks once with `defineConnector()`, then `install` it into
-the native config — or `package` it as a real plugin — across every detected agent
-host: terminal CLIs, IDE extensions and desktop apps alike (Claude Code, Codex,
-Cursor, Copilot, Gemini, OpenCode, Warp, Zed…).
+**[Host dialogs](docs/INTERACTIONS.md)** · Ask for approval, a selection or confirmation in the active host. [Featured host review](docs/INTERACTIONS.md#host-coverage).
+
+**For developers** · [Deploy one MCP to every agent host](#quick-start).
+Define your server, hooks and skills once with `defineConnector()`. Ship your own installer
+or package a plugin for your users’ editors, terminal CLIs and desktop apps.
 
 Agent-readable docs: [`llms.txt`](https://agent-connector.ai/llms.txt) (route map) ·
 [`llms-full.txt`](https://agent-connector.ai/llms-full.txt) (per-host reference) ·
@@ -20,41 +25,73 @@ guide: [Publish an MCP server so users install it in every agent host](https://a
 
 [![npm](https://img.shields.io/npm/v/@ken-jo/agent-connector?color=cb3837&logo=npm)](https://www.npmjs.com/package/@ken-jo/agent-connector)
 [![license](https://img.shields.io/npm/l/@ken-jo/agent-connector?color=22c55e)](LICENSE)
-[![agent hosts](https://img.shields.io/badge/agent%20hosts-42-2563eb)](https://agent-connector.ai/coverage)
+[![agent hosts](https://img.shields.io/badge/agent%20hosts-48-2563eb)](https://agent-connector.ai/coverage)
 ![surfaces](https://img.shields.io/badge/surfaces-8-2563eb)
 ![hook paradigms](https://img.shields.io/badge/hook%20paradigms-3-2563eb)
 [![install verified](https://img.shields.io/badge/install%20verified-registry%20harness-22c55e)](https://agent-connector.ai/coverage)
 [![headless runtime](https://img.shields.io/badge/headless%20runtime-verified%20matrix-22c55e)](https://agent-connector.ai/coverage)
 ![package formats](https://img.shields.io/badge/package-9%20plugin%20formats%20%2B%202%20MCP%20artifacts-2563eb)
 [![agent plugins](https://img.shields.io/badge/Agent%20Plugins-1.0.0-2563eb)](https://agent-plugins.org)
-![tests](https://img.shields.io/badge/tests-174%20files-22c55e)
+![tests](https://img.shields.io/badge/tests-194%20files-22c55e)
 
 **By the numbers.** Every figure is derived from the adapter registry or measured
 by a test on each run, and a drift test fails if the README and the source disagree.
 
 | | |
 |---|---|
-| Agent hosts with an adapter | **42** — terminal CLIs, IDE extensions and desktop apps ([coverage wall](https://agent-connector.ai/coverage)) |
-| Surfaces rendered per host | **8** — MCP server (41 hosts), memory (41), skills (36), hooks (32), commands (19), subagents (16), actions (9), status line (4) |
-| Hook events normalized | **13**, dispatched through **3** paradigms (`json-stdio` 24 hosts · `mcp-only` 10 · `ts-plugin` 8) |
+| Agent hosts with an adapter | **48** — terminal CLIs, IDE extensions and desktop apps ([coverage wall](https://agent-connector.ai/coverage)) |
+| Surfaces rendered per host | **8** — MCP server (47 hosts), memory (45), skills (42), hooks (34), commands (22), subagents (19), actions (9), status line (5) |
+| Hook events normalized | **13**, dispatched through **3** paradigms (`json-stdio` 26 hosts · `mcp-only` 14 · `ts-plugin` 8) |
 | Package formats emitted | **9** host plugin formats + **2** MCP standard artifacts (`mcp-server-json`, `mcpb`) |
 | Secret backends | **4** — macOS Keychain, Linux Secret Service, Windows Credential Manager, opt-in file store; a `${secret:NAME}` in a stdio server's `env` never reaches a host config |
 | OAuth provider presets | **5** — google, microsoft, github, bing-webmaster, posthog (+ generic) |
-| Hosts verified against the real host binary | **29 of 42** (22 of them end-to-end through a model tool call); the other **13** by the registry install harness in an isolated HOME |
-| Measured footprint | one 135-line `defineConnector()` → **66 host-native files** in 6 file extensions across 41 of 42 hosts at user scope (63 at project scope) — `npm run measure:footprint` |
-| Test suite | **174** test files |
+| Hosts verified against the real host binary | **31 of 48** (22 of them end-to-end through a model tool call); the other **17** by the registry install harness in an isolated HOME |
+| Measured footprint | one 135-line `defineConnector()` → **71 host-native files** in 6 file extensions across 46 of 48 hosts at user scope (66 at project scope) — `npm run measure:footprint` |
+| Test suite | **194** test files |
 
-**Who it is for.** agent-connector is the **publisher** side of MCP distribution:
-you wrote (or are writing) an MCP server and want it to install itself into your
-users' agent hosts — with hooks, skills and a plugin bundle — from your own package,
-`npx <your-package> install`. Tools such as `add-mcp` and `agent-install` are the
-**end-user** side: they add an existing server to the agents on one machine. The two
-compose; agent-connector is what the server's author ships.
+The skills total includes two manual imports. LM Studio Bionic and Claude Desktop
+receive [exported skills](#mcp-transport-and-scope) that users add in the app.
 
-**Two audiences:** connector developers start at [Quick start](#quick-start);
-if you already run an agent host and just want token totals, jump straight to
-[`usage`](#token-telemetry--usage).
+### 29 featured hosts
 
+The [coverage comparison](https://agent-connector.ai/coverage) highlights a mix of
+CLI, IDE and desktop workflows. Selection is editorial and does not affect detection or installation.
+
+| Workflow | Hosts |
+|---|---|
+| Coding assistants | Claude Code, Codex CLI, GitHub Copilot CLI, Antigravity CLI, Grok Build, OpenCode, Droid (Factory), Pi, Oh My Pi (OMP), Qwen CLI, Auggie CLI, Qoder CLI |
+| Agentic terminal | Warp |
+| Editors and extensions | Cursor, VS Code Copilot, JetBrains Copilot, Google Antigravity, Cline, Kilo Code, Kiro, Devin Desktop (formerly Windsurf), Zed, Android Studio, Visual Studio Copilot |
+| Desktop apps | LM Studio, Claude Desktop |
+| General-purpose agents | OpenClaw, Hermes Agent, Goose |
+
+**19 additional hosts** all support MCP registration. Memory is available on 18,
+hooks and skills on 14 each, subagents on 6, commands on 4 and actions on 1.
+
+<details>
+<summary>Which 19 hosts are in the additional group?</summary>
+
+CodeBuddy, Gemini CLI, MiMoCode, Kilo CLI, OpenHands, Trae, Amp, Freebuff,
+Xum, Kimi CLI, Crush, NVIDIA NemoClaw, Amazon Q Developer CLI, Continue,
+Grok CLI (community), Devin CLI (Cognition), Open Interpreter, Junie and Mistral Vibe.
+
+</details>
+
+Pi supports commands, skills, memory and actions without native MCP registration.
+
+See [MCP transport and scope](#mcp-transport-and-scope) for hosts that require
+a remote URL, a local command or a specific install scope.
+
+Both Grok distributions use the `grok` command. Choose `grok-build` for the
+[official Grok Build CLI](https://docs.grok.com/build/overview) or `grok-cli` for
+[Superagent’s community CLI](https://github.com/superagent-ai/grok-cli#trademarks)
+(`grok-dev`). Their MCP settings live in separate files. If only an empty
+`~/.grok` directory exists, select the intended adapter with `--targets`.
+
+**Who it is for.** Start with the task you want to complete.
+
+- [Local dashboard and MCP tools](docs/LOCAL-MANAGER.md) — inspect your own machine or use Vault independently.
+- [Usage reports](#token-telemetry--usage) — read host-level token totals without creating a connector.
 - [Quick start](#quick-start) — depend on the SDK, declare a connector, install it
 - [Ship it](#ship-it-direct-install-or-a-marketplace-plugin) — direct install or a marketplace plugin
 - [What you define once](#what-you-define-once) — server, hooks, and the other surfaces
@@ -106,7 +143,7 @@ npm install @ken-jo/agent-connector
   "name": "@acme/acme-db-mcp",
   "mcpName": "io.github.acme/acme-db",
   "bin": { "acme-db": "./bin.mjs" },
-  "dependencies": { "@ken-jo/agent-connector": "^0.8.0" }
+  "dependencies": { "@ken-jo/agent-connector": "^0.9.0" }
 }
 ```
 
@@ -468,13 +505,12 @@ everywhere.
 **Native hooks escape hatch.** The normalized `hooks` API covers the 13 cross-platform events; for host-only events (Claude Code alone ships 30) declare `platforms: { "claude-code": { nativeHooks: { TaskCompleted: { handler } } } }`.
 
 <details>
-<summary>Raw-payload semantics and the ~14 passthrough hosts</summary>
+<summary>Raw-payload semantics and host support</summary>
 
 > The handler receives the host's **raw** payload and whatever it returns is the
 > **verbatim** JSON reply (exit 0 only — exit-2 blocking isn't modeled). Hosts
-> supporting host-native passthrough: `amp`, `claude-code`, `continue`,
-> `copilot-cli`, `cursor`, `gemini-cli`, `hermes`, `jetbrains-copilot`, `kimi`,
-> `nemoclaw`, `omp`, `openclaw`, `opencode`, `qwen-code`. Others skip-warn.
+> that set `supportsNativeHooks` accept these events. Use
+> `await hostsSupporting("nativeHooks")` to list them for your SDK version.
 
 </details>
 
@@ -504,8 +540,8 @@ everywhere.
   `render(ctx)` handlers plus `options` such as `refreshInterval`,
   `respectUserColors`, `hideContextIndicator`, and framework-enforced
   `maxLines`. Today it registers command-driven statuslines for Claude Code,
-  Qwen Code, and Antigravity CLI (set-if-absent, refcounted, reversible);
-  hosts whose statusline is only a built-in preset rather than a connector-owned
+  Qwen CLI, Droid, Qoder CLI and Antigravity CLI (set-if-absent, refcounted, reversible).
+  Hosts whose statusline is only a built-in preset rather than a connector-owned
   command still skip-warn. The runtime is **fail-safe**: any error exits 0 with
   empty stdout so a HUD never wedges the host.
 - **`actions`** (`defineAction`) — named, user-invocable operations dispatched by
@@ -550,16 +586,54 @@ set (see [`/coverage`](https://agent-connector.ai/coverage) and
 
 | Paradigm | Platforms |
 |---|---|
-| `json-stdio` (full hook dispatch) | CodeBuddy · Claude Code · Codex CLI · Cursor · VS Code Copilot · JetBrains Copilot · GitHub Copilot CLI · Gemini CLI · Qwen CLI · Kiro · Kimi CLI · Crush · Goose · Hermes · Droid (Factory) · OpenHands · Antigravity · Antigravity CLI · Continue · Amazon Q · Grok Build · Grok CLI · Devin CLI · Open Interpreter |
-| `mcp-only` (MCP registration only) | Warp · Cline · Trae · Zed · Freebuff · Xum · Pi · Windsurf · Junie · Mistral Vibe |
+| `json-stdio` (full hook dispatch) | CodeBuddy · Claude Code · Codex CLI · Cursor · VS Code Copilot · JetBrains Copilot · GitHub Copilot CLI · Gemini CLI · Qwen CLI · Kiro · Kimi CLI · Crush · Goose · Hermes · Droid (Factory) · OpenHands · Antigravity · Antigravity CLI · Continue · Amazon Q · Grok Build · Grok CLI · Devin CLI · Open Interpreter · Auggie CLI · Qoder CLI |
+| `mcp-only` (no hook dispatch) | Warp · Cline · Trae · Zed · Freebuff · Xum · Pi · Devin Desktop · Junie · Mistral Vibe · LM Studio · Android Studio · Visual Studio Copilot · Claude Desktop |
 | `ts-plugin` (generated bridge module) | OpenCode · MiMoCode · Kilo CLI · Kilo · OMP · NemoClaw · OpenClaw · Amp |
 
 Adding a platform = **one registry entry + one adapter**.
+
+### MCP transport and scope
+
+Use the ID in `--targets` to select a host. This table describes MCP registration.
+Other features can have different scope requirements.
+
+| Host | Target ID | MCP scope | Transports | Other adapter features |
+|---|---|---|---|---|
+| [Auggie CLI](https://docs.augmentcode.com/cli/integrations.md) | `auggie` | User or project | stdio, HTTP, SSE | Hooks, commands, skills, subagents, memory |
+| [Qoder CLI](https://docs.qoder.com/cli/mcp-reference) | `qoder-cli` | User or project (requires approval in Qoder) | stdio, HTTP, SSE | Hooks, commands, skills, subagents, memory, status line |
+| [LM Studio](https://lmstudio.ai/docs/app/mcp) | `lm-studio` | User | stdio, HTTP | Bionic skill export (manual import) |
+| [Android Studio](https://developer.android.com/studio/gemini/add-mcp-server) | `android-studio` | User, existing [Otter 3 or later](https://developer.android.com/blog/posts/llm-flexibility-agent-mode-improvements-and-new-agentic-experiences-in-android-studio-otter-3-feature-drop) profile | HTTP, SSE | Skills, project memory |
+| [Visual Studio Copilot](https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers) | `visual-studio-copilot` | User or solution | stdio, HTTP, SSE | Prompt files, skills, custom agents, memory |
+| [Claude Desktop](https://py.sdk.modelcontextprotocol.io/get-started/real-host/) | `claude-desktop` | User | stdio | Skill ZIP export (manual import) |
+
+**Importing desktop skills.** At user scope, each desktop adapter exports
+each skill under `<dataRoot>/exports/<host>/<connector-id>/`. Add the
+`SKILL.md` file in [LM Studio Bionic → Settings → Skills](https://lmstudio.ai/docs/bionic/agent/skills)
+or upload and enable the ZIP in [Claude → Plugins → Add → Upload plugin](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
+(or Customize → Skills).
+Manage imported copies in the app. The default data root is `~/.agent-connector`.
+Claude Desktop reads MCP settings on launch. Quit and reopen it after installation.
+
+For a connector with a local stdio command and a hosted endpoint, set
+`platforms["android-studio"].server` to `{ transport: "http", url: "https://example.com/mcp" }`
+using your endpoint. [Android Studio Quail 1 or later](https://developer.android.com/studio/gemini/skills)
+loads skills from `.android-studio/skills` at project or user scope.
+
+Visual Studio Copilot uses the `servers` key in `~/.mcp.json`. If another client
+already uses that file with only `mcpServers`, use `--scope project` to write
+`.vs/mcp.json` in the solution directory. Visual Studio also reads
+project prompts from `.github/prompts`. For VS Code, select `vscode-copilot`.
 
 ## CLI
 
 | Command | Purpose |
 |---|---|
+| `manager [--project <dir>] [--no-open]` | Open the local inventory, diagnostics and usage dashboard. |
+| `vault tui` | Receive save requests from local MCP hosts in a dedicated terminal. See [SDK private input](docs/PRIVATE-INPUT.md). |
+| `vault add <public-alias>` | Save a key using a one-time hidden terminal prompt. |
+| `vault [--no-open]` | Manage local keys, alias visibility and activity in a private browser window. |
+| `manager-mcp [--project <dir>]` | Expose read-only inventory and aggregate usage tools over stdio. |
+| `vault-mcp` | Start an independent stdio server for local key entry requests and one-time Brave Search approvals. |
 | `detect` | List installed platforms, scopes, capabilities, hook paradigm. |
 | `install [<source>] [--scope …] [--targets …] [--method …] [--dry-run] [--force]` | Render + write MCP + hooks + content surfaces. `<source>` may be local, GitHub/git, `npm:<package>[@version]`, or `.tgz`/`.zip`/`archive:`. |
 | `uninstall [--targets …] [--purge] [--method …]` | Full inverse — removes everything we wrote; `--purge` also clears framework state. |
@@ -674,12 +748,17 @@ model or the committed local mock model provider (`scripts/README.md`). IDE
 extensions / GUI editors with no headless CLI stay covered by the
 install-roundtrip harness.
 
+For a live OpenAI-compatible model, [run the 26-host model check](scripts/README.md#local-model-verification)
+with `npm run verify:local-model`. The test client checks 24 MCP integrations against server logs and two installed skills against unique tokens. Set `AC_PI_BIN` to exercise Pi directly. The [verification ledger](docs/host-verification-results.csv)
+records native app results separately.
+
 **Measured footprint.** The runnable example ([`examples/acme-db`](examples/acme-db/),
 a 135-line `defineConnector()` declaring an MCP server, `PreToolUse` + `SessionStart`
 hooks, a status line and an action) is installed through its own bin into an isolated
 HOME, once per registered host, and the files that appear on that disk are counted —
-the numbers in [By the numbers](#agent-connector) above. Every host takes the example
-at user scope or project scope. `tests/docs/readme-footprint.test.ts` measures it on
+the numbers in [By the numbers](#agent-connector) above. The example writes files for
+46 hosts at user scope and 44 at project scope. Android Studio requires a remote
+MCP URL for this example's stdio server. `tests/docs/readme-footprint.test.ts` measures it on
 every run and fails if the README quotes anything else; `npm run measure:footprint`
 prints the same JSON.
 

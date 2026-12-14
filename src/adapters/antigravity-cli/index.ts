@@ -7,52 +7,16 @@
  * Skills `SKILL.md`): the IDE/desktop app (the parent `AntigravityAdapter`,
  * id "antigravity") and this standalone CLI binary `agy` (id "antigravity-cli").
  *
- * This adapter is a thin fork of the IDE adapter. It REUSES every render / hook /
- * parse / surface path from {@link AntigravityAdapter} unchanged — the only
- * differences are identity and detection:
- *
- *   - id   = "antigravity-cli", name = "Antigravity CLI". Identity flows into the
- *     universal hook command (`<homeBin> hook antigravity-cli <event> …`) and the
- *     `hostPlatform` stamp, so a CLI-installed hook dispatches back to THIS
- *     adapter at runtime — the reason the parent's install/parse logic was made
- *     to read `this.id` rather than a fixed host constant.
- *   - Detection probes the `agy` binary at ~/.local/bin/agy and/or the SHARED
- *     ~/.gemini/antigravity/ presence (distinct runtime markers from the IDE).
- *
- * CONFIRMED-BY-INSTALL (2026-06-03, docs/research/antigravity-paths-confirmed.md):
- * the `agy` CLI v1.0.0 has NO separate config dir — `~/.gemini/antigravity-cli/`,
- * `~/.config/antigravity*`, and `~/.agy` are ALL ABSENT. `agy` SHARES the IDE's
- * `~/.gemini/antigravity/` tree (mcp_config.json, hooks.json, workflows, skills).
- * So the user-scope config resolution here is IDENTICAL to the IDE adapter (the
- * inherited USER_CONFIG_CANDIDATES) — installing both the IDE and CLI connectors
- * therefore writes the SAME files and is idempotent (observed as skip), which is
- * expected and correct. `agy`'s own extension surface is the `agy plugin` system
- * (install/uninstall/list/enable/disable) — future work would deploy as an agy
- * plugin; for now the MCP/workflows/skills surfaces ride the shared IDE files.
- *
- * LIVE-TEST RESOLUTION (2026-06-04, real `agy` v1.0.5 login + spawn): the prior
- * "shares the IDE's ~/.gemini/antigravity/ file" claim was WRONG for the CLI. The
- * standalone `agy` reads user MCP from **~/.gemini/config/mcp_config.json**
- * (root key `mcpServers`; project scope <proj>/.agents/mcp_config.json) — PROVEN:
- * a live `agy -p` session spawned an MCP server placed in `config/` and completed
- * a real initialize+tools/list+tools/call handshake; a negative control in
- * `antigravity/` was ignored. The binary carries "failed to read mcp_config.json"
- * + a literal "/.gemini/config" path; there is NO `--mcp-config` flag and `agy
- * mcp` is TUI-only. So this adapter now OVERRIDES userConfigCandidates to prefer
- * `~/.gemini/config/mcp_config.json` (canonical) over the inherited IDE
- * `antigravity/` default (kept as a prefer-existing fallback). Telemetry-wrap is
- * compatible: agy spawns command+args verbatim, so the home-bin serve wrapper is
- * spawned as written — i.e. a real agy session now emits a per-MCP telemetry row.
- * (agy also keeps its own home ~/.gemini/antigravity-cli/ for auth/state, but MCP
- * config lives in the shared ~/.gemini/config/.)
+ * The CLI uses ~/.gemini/config/mcp_config.json even when an older IDE
+ * config exists. agy 1.0.5 ignored servers placed only in the IDE directory.
+ * agy 1.5.27 exposes offline verification via `agy mcp list`.
+ * https://antigravity.google/docs/cli/mcp/
  *
  * Project scope is IDENTICAL to the IDE adapter (`<proj>/.agents/…`), as is every
  * hook/command/skill render and the runtime parse/format — all inherited.
  *
- * The user-scope config paths shared with the IDE (hooks.json + the global skills
- * dir) remain MEDIUM-CONFIDENCE / PATH-PROBED in the parent (not present on the
- * observed install) and surfaced by the doctor; user-scope mcp_config + workflows
- * are CONFIRMED at ~/.gemini/antigravity/.
+ * The parent resolves hooks.json alongside the MCP config. Workflows and
+ * skills keep the inherited IDE path probes.
  *
  * STATUSLINE SURFACE (LIVE-VERIFIED 2026-06-21, agy v1.0.10): the `agy` CLI ships
  * a first-party custom status line — `/statusline <command>` configures a shell
@@ -153,7 +117,7 @@ export class AntigravityCliAdapter extends AntigravityAdapter implements Adapter
   override readonly name = "Antigravity CLI";
 
   /**
-   * Capabilities = the inherited IDE surface, with the two CLI-specific
+   * Capabilities = the inherited IDE surface, with CLI-specific
    * divergences applied on top:
    *
    *   - `supportsStatusline: true` — the `agy` custom status line, live-verified
@@ -176,6 +140,7 @@ export class AntigravityCliAdapter extends AntigravityAdapter implements Adapter
    */
   override readonly capabilities: PlatformCapabilities = {
     ...antigravityIdeAdapter.capabilities,
+    transports: ["stdio", "http"],
     supportsStatusline: true,
     statuslineMode: "command-stdin",
     sessionStart: false,
@@ -257,25 +222,10 @@ export class AntigravityCliAdapter extends AntigravityAdapter implements Adapter
   }
 
   /**
-   * MCP user-config path — LIVE-PROVEN for `agy` v1.0.5 (2026-06-04). The
-   * standalone CLI reads user MCP servers from `~/.gemini/config/mcp_config.json`
-   * (root key `mcpServers`), NOT the IDE's `~/.gemini/antigravity/mcp_config.json`:
-   * a real `agy -p` session spawned an MCP server ONLY when it was placed in
-   * `config/` (negative control: a server in `antigravity/` was ignored), and the
-   * binary carries the error string "failed to read mcp_config.json" + a literal
-   * "/.gemini/config" path. `agy mcp` is TUI-only (no headless add) and there is
-   * no `--mcp-config` flag. So the CLI must PREFER `config/` over the inherited
-   * `antigravity/` default; the IDE path stays as a prefer-existing fallback.
-   * (Skills/workflows/hooks dirs remain inherited; project scope
-   * `<proj>/.agents/mcp_config.json` is already correct and live-proven.)
+   * Keep CLI writes independent of any existing legacy IDE config.
    */
-  private static readonly CLI_USER_CONFIG_CANDIDATES = [
-    [".gemini", "config", "mcp_config.json"], // CONFIRMED canonical for agy v1.0.5
-    [".gemini", "antigravity", "mcp_config.json"], // legacy IDE layout (prefer-existing)
-  ] as const;
-
   protected override userConfigCandidates(): ReadonlyArray<readonly string[]> {
-    return AntigravityCliAdapter.CLI_USER_CONFIG_CANDIDATES;
+    return [[".gemini", "config", "mcp_config.json"]];
   }
 
   // ── Statusline surface (the `agy` custom status line) ─────────────────────

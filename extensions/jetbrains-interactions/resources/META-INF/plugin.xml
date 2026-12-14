@@ -1,0 +1,20 @@
+<idea-plugin>
+  <id>ai.agentconnector.preferences</id>
+  <name>Agent Connector Preferences</name>
+  <version>0.1.0</version>
+  <vendor url="https://agent-connector.ai">agent-connector</vendor>
+  <idea-version since-build="222"/>
+  <depends>com.intellij.modules.platform</depends>
+  <description>Opt in to local Harness Manager choice dialogs in Android Studio or a JetBrains IDE with Copilot. No private text entry or access grants.</description>
+  <extensions defaultExtensionNs="com.intellij">
+    <projectService serviceImplementation="ai.agentconnector.Receiver"/>
+  </extensions>
+  <actions>
+    <action id="AgentConnector.Preferences.Start" class="ai.agentconnector.Start" text="Agent Connector: Start Preference Dialogs">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+    <action id="AgentConnector.Preferences.Stop" class="ai.agentconnector.Stop" text="Agent Connector: Stop Preference Dialogs">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+  </actions>
+</idea-plugin>

@@ -178,6 +178,20 @@ describe("grok-build adapter — detection and the shared ~/.grok bow-out", () =
     expect(grokAdapter.detectInstalled(projectDir).installed).toBe(false);
   });
 
+  it("distinguishes empty shared directories, community projects and an official binary", () => {
+    const { home, projectDir } = freshGrokHomeProject("ac-gb-markers-");
+    mkdirSync(join(home, ".grok", "bin"), { recursive: true });
+    mkdirSync(join(projectDir, ".grok"));
+    writeFileSync(join(projectDir, ".grok", "settings.json"), "{}");
+    expect(grokAdapter.detectInstalled(projectDir).installed).toBe(false);
+    expect(grokCliAdapter.detectInstalled(projectDir).installed).toBe(false);
+    writeFileSync(join(projectDir, ".grok", "config.toml"), "");
+    expect(grokAdapter.detectInstalled(projectDir)).toMatchObject({ installed: true, scope: "project" });
+    writeUserMarker(home, process.platform === "win32" ? "bin/grok.exe" : "bin/grok");
+    expect(grokAdapter.detectInstalled(projectDir)).toMatchObject({ installed: true, scope: "user" });
+    expect(grokCliAdapter.detectInstalled(projectDir).installed).toBe(false);
+  });
+
   it("detects on its own marker file ~/.grok/config.toml", () => {
     const { home, projectDir } = freshGrokHomeProject("ac-gb-detect-cfg-");
     writeUserMarker(home, "config.toml");

@@ -1,3 +1,26 @@
+# Local model verification
+
+Build with `npm run build`. Set `AC_MODEL_BASE_URL` to the OpenAI-compatible
+endpoint including `/v1`. For authentication, set `AC_MODEL_KEY_FILE` to a
+private file containing the API key or supply `AC_MODEL_API_KEY` via the environment.
+Run `npm run verify:local-model`. The default model is
+`qwen3.8-flash-next-iq3_xxs`. Set `AC_MODEL_ID` to override it.
+
+The default run covers only fixture-backed hosts on the [featured list](../site/src/featured-hosts.ts). To select targets, run
+`npm run verify:local-model -- cursor zed pi`. It installs synthetic fixtures
+in a temporary home, runs doctor and checks removal after each turn. For
+24 hosts the client reads the installed settings, requests a model tool call
+and compares the final answer with a server-side echo marker. Android Studio
+uses a simulated profile and loopback HTTP. The other 23 use stdio.
+
+Pi and JetBrains Copilot use a random instruction in the installed skill
+instead of automatic MCP registration. JetBrains uses project scope.
+Set `AC_PI_BIN` to an absolute Pi executable path to also run the skill
+through Pi itself. Only this optional lane reports `nativeApp: true`.
+The relay keeps the API key out of Pi. Only synthetic test data should be
+used. The other lanes verify adapter output through a test client and do
+not prove live host execution.
+
 # verify-host — the MANUAL live-smoke harness
 
 `scripts/verify-host.mjs` drives a host's **real, authed CLI** against a generated
@@ -5,7 +28,7 @@
 asserts that the host actually accepts, loads, fires, honors, and cleanly removes
 what we install. It is the live complement to the binary-free CI test
 `tests/integration/install-roundtrip.test.ts` (which proves config placement +
-removal for all 35 adapters headlessly, in-process).
+removal for all 48 adapters headlessly, in-process).
 
 > **This harness is MANUAL, not CI.** Most lanes need a real authed host CLI on
 > the box (and, for runtime lanes, a model turn). A missing binary or missing

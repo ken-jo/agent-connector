@@ -4,6 +4,7 @@ import {
   handlerChips,
   hostLinkUrl,
   hostSource,
+  manualSkillImport,
   surfaceChips,
   surfaceState,
   type FormFactorId,
@@ -233,7 +234,7 @@ export const hostArchitectureBriefs: Record<string, string> = {
   continue:
     "Continue uses YAML MCP configuration, Claude-compatible hooks, and .continue rules memory; commands, skills, subagents, statusline, and actions are outside current adapter coverage.",
   windsurf:
-    "Windsurf is a desktop IDE host with MCP, workflows-as-commands, skills, and rules memory; it has no confirmed user-installable lifecycle hook layer.",
+    "Devin Desktop is a desktop IDE host with MCP, workflows-as-commands, skills, and rules memory; it has no confirmed user-installable lifecycle hook layer.",
   "grok-build":
     "Grok Build is xAI's official Rust CLI agent: MCP in $GROK_HOME/config.toml, Claude-compatible hook JSON under .grok/hooks, commands, skills, agents, and AGENTS.md memory are wired; its native [ui.status_line] command is an adapter gap.",
   "grok-cli":
@@ -246,6 +247,18 @@ export const hostArchitectureBriefs: Record<string, string> = {
     "Junie has MCP and memory wired, with commands, skills, and subagents documented but not yet path-wired; lifecycle hooks are not a confirmed native layer.",
   "mistral-vibe":
     "Mistral Vibe is an mcp-only host with TOML array-of-tables MCP configuration; experimental hooks and content surfaces are not promoted without a stable contract.",
+  "auggie":
+    "Auggie CLI loads MCP servers and command hooks from settings.json alongside rules, commands, skills and subagents under .augment.",
+  "qoder-cli":
+    "Qoder CLI uses .qoder/settings.json for MCP, command hooks and the status line. Project files supply instructions, skills, commands and subagents.",
+  "lm-studio":
+    "LM Studio reads local and remote MCP tools from a user-wide mcp.json file. Bionic skills require a separate import from the exported SKILL.md file.",
+  "android-studio":
+    "Gemini in Android Studio reads remote MCP endpoints from the IDE profile, project guidance from AGENTS.md and skills from .android-studio/skills.",
+  "visual-studio-copilot":
+    "Visual Studio Copilot uses a servers map for MCP, .github for project prompts, agents and instructions, and skills at either user or project scope.",
+  "claude-desktop":
+    "Claude Desktop launches local stdio tools from claude_desktop_config.json. Import exported skill ZIP files separately through the Claude interface.",
 };
 
 export const hostSourceReviewNotes: Record<string, HostSourceReviewNote> = {
@@ -628,6 +641,60 @@ export const hostSourceReviewNotes: Record<string, HostSourceReviewNote> = {
       "MCP configuration is byte-confirmed as a TOML [[mcp_servers]] array of tables with a required name alias; the only hook surface is experimental and unstable, so the row stays mcp-only by evidence rather than by omission.",
     ],
   },
+  "auggie": {
+    checkedAt: "2026-12-14",
+    source: "Augment CLI integration guide",
+    findings: [
+      "Auggie can register a local process or a remote endpoint and exposes the configured servers through its MCP commands.",
+      "Augment documents a project-local settings file alongside its user and shared project settings.",
+      "The CLI supports separate arguments for local commands and expands variables in remote URLs and request headers.",
+    ],
+  },
+  "qoder-cli": {
+    checkedAt: "2026-12-14",
+    source: "Qoder CLI MCP reference",
+    findings: [
+      "Qoder identifies each MCP server by a key in the mcpServers object and supports several levels of configuration.",
+      "A project entry can override an identically named user entry, and local or command-line settings can change the effective server.",
+      "The CLI normally requests approval for project servers, so a valid file can precede a usable connection.",
+    ],
+  },
+  "lm-studio": {
+    checkedAt: "2026-12-14",
+    source: "LM Studio MCP documentation",
+    findings: [
+      "LM Studio added support for both local and remote MCP servers in the desktop application starting with the 0.3.17 release.",
+      "The Program tab provides an editor for the same mcp.json configuration that the connector updates on disk.",
+      "LM Studio lets users review tool calls and choose which MCP tools are available during a conversation.",
+    ],
+  },
+  "android-studio": {
+    checkedAt: "2026-12-14",
+    source: "Android Studio MCP server guide",
+    findings: [
+      "Android Studio exposes MCP server configuration from its AI settings panel and stores server definitions in mcp.json.",
+      "The IDE uses httpUrl for a Streamable HTTP endpoint and url for a server with an SSE endpoint.",
+      "The Android Studio integration lists stdio among unsupported transports, so a local command cannot serve as its MCP entry.",
+    ],
+  },
+  "visual-studio-copilot": {
+    checkedAt: "2026-12-14",
+    source: "Microsoft Learn MCP configuration for Visual Studio",
+    findings: [
+      "Visual Studio can discover MCP configuration in user, solution and editor-specific files in a documented order.",
+      "Microsoft designates the solution .vs directory for settings that apply to one developer working on that solution.",
+      "Copilot can ask for approval when it first invokes an MCP tool, even if the server definition has already been loaded.",
+    ],
+  },
+  "claude-desktop": {
+    checkedAt: "2026-12-14",
+    source: "Claude Help Center desktop extension guide",
+    findings: [
+      "The desktop application can launch a local process for an MCP server specified in its user configuration.",
+      "Claude Desktop also supports installation from an MCPB file through the desktop extension interface.",
+      "Changes to the local server configuration take effect after fully quitting and relaunching the desktop application.",
+    ],
+  },
 };
 
 export function hostSourceReviewNote(platform: Platform): HostSourceReviewNote | undefined {
@@ -667,6 +734,8 @@ function listLabels(rows: SurfaceRow[]) {
 }
 
 export function nativeInstallTargets(platform: Platform) {
+  const manualImport = manualSkillImport(platform.id);
+  if (manualImport) return `The adapter updates MCP config and exports skill files for manual import. ${manualImport}.`;
   const targets: string[] = [];
   if (platform.surfaces.mcp) targets.push("MCP config");
   if (platform.surfaces.hooks) {
@@ -699,6 +768,8 @@ export function runtimeBoundary(platform: Platform) {
 }
 
 export function userVisibleSurfaces(platform: Platform) {
+  const manualImport = manualSkillImport(platform.id);
+  if (manualImport) return `MCP registration is automatic. ${manualImport} to enable a skill.`;
   const visible: string[] = [];
   if (platform.surfaces.commands) visible.push("commands");
   if (platform.surfaces.skills) visible.push("skills");
@@ -737,6 +808,8 @@ export function hostSurfaceProfiles(platform: Platform): HostSurfaceProfile[] {
 }
 
 export function hostCoverageCeiling(platform: Platform) {
+  const manualImport = manualSkillImport(platform.id);
+  if (manualImport) return `Skill activation requires manual import. ${manualImport}.`;
   const gaps = gapRows(platform);
   if (gaps.length === 0) return "No visible host-native gap in the current coverage matrix.";
   return `${gaps.map((gap) => gap.label).join(", ")} are host-native but not wired yet.`;
@@ -975,6 +1048,7 @@ function featureStatus(platform: Platform, key: keyof PlatformSurfaces) {
 }
 
 function hostAffordanceStatus(platform: Platform): HostFeatureInventoryRow["status"] {
+  if (manualSkillImport(platform.id)) return "Manual skill import";
   const affordanceKeys: Array<keyof PlatformSurfaces> = [
     "commands",
     "skills",
@@ -1006,6 +1080,8 @@ function hostAffordanceTone(platform: Platform): HostFeatureInventoryRow["tone"]
 }
 
 function hostAffordanceDetail(platform: Platform) {
+  const manualImport = manualSkillImport(platform.id);
+  if (manualImport) return `${manualImport}. The connector exports the file and leaves activation to the user.`;
   const affordanceKeys: Array<keyof PlatformSurfaces> = [
     "commands",
     "skills",

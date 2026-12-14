@@ -1,5 +1,11 @@
 # agent-connector
 
+Run `npx @ken-jo/agent-connector@latest manager` for Harness Manager inventory,
+MCP settings, diagnostics and usage. Run `npx @ken-jo/agent-connector@latest vault`
+for private key entry and one-time approvals in Agent Vault.
+The stdio commands are `manager-mcp` and
+`vault-mcp`. See docs/LOCAL-MANAGER.md. Public pages use sample data.
+
 Descriptive product route map for agent-connector. Detailed API contracts, host
 tables, examples, and generated support claims live in `llms-full.txt`; current
 public host coverage lives at https://agent-connector.ai/coverage.
@@ -75,7 +81,8 @@ developer-owned connector using the serve telemetry proxy.
   the surfaces this adapter still leaves unwired.
 - Full reference: `llms-full.txt` contains supported platform tables by hook
   paradigm, canonical hook events, content surfaces, statusline/action contracts,
-  telemetry model, CLI reference, SDK reference, and host caveats.
+  telemetry model, CLI reference, SDK reference, and host caveats. Section 6
+  lists target IDs, native configuration paths and transport restrictions.
 - Skill route: `skills/agent-connector/SKILL.md` is the small agent-facing router;
   detailed task references are under `skills/agent-connector/references/`.
 

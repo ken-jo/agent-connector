@@ -422,6 +422,7 @@ describe("amp adapter — ts-plugin hooks", () => {
     const changes = ampAdapter.installHooks(buildCtx(projectDir, connector));
     expect(changes[0]?.action).toBe("skip");
     expect(changes[0]?.detail).toContain("connector declares no hooks");
+    expect(ampAdapter.installHooks(buildCtx(projectDir, connector, "user"))[0]?.action).toBe("skip");
   });
 
   it("user scope warn-skips (no documented user-scope plugins dir)", () => {

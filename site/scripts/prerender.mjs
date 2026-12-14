@@ -62,6 +62,7 @@ function loadTsDataModule(relPath) {
   return mod.exports;
 }
 
+const { productRoutes } = loadTsDataModule("src/product-routes.ts");
 const docsData = loadTsDataModule("src/components/docs/docs-data.ts");
 const blogData = loadTsDataModule("src/components/blog/blog-data.ts");
 const meta = loadTsDataModule("src/components/docs/meta.ts");
@@ -102,14 +103,16 @@ for (const [name, value] of Object.entries({
 /** Real, indexable routes (these also become the sitemap). */
 const pages = [
   // "/" keeps the brand title + landing description from the built index.html.
-  { route: "/", title: null, description: null },
+  { route: "/", title: null, description: null, product: true },
+  ...productRoutes.map(page => ({ ...page, product: true })),
   // The dedicated coverage matrix page — title/description match what
   // CoveragePage sets client-side.
   {
     route: "/coverage",
+    product: true,
     title: "Coverage — agent-connector",
     description:
-      "Every agent host agent-connector deploys to — 42 terminal CLIs, IDE extensions and desktop apps — with each host's hook paradigm, supported surfaces, verification level and star count.",
+      "Compare 29 featured hosts across terminal CLIs, IDE extensions and desktop apps. Explore MCP, hooks, skills and verification results.",
   },
   {
     route: "/telemetry",
@@ -139,7 +142,7 @@ const pages = [
       "Articles from agent-connector on shipping MCP servers to every agent host: what changes in the ecosystem, and what a publisher does about it.",
   },
   // The persona chooser — title matches what DocsChooser sets client-side.
-  { route: "/docs", title: "Docs — agent-connector", description: DEFAULT_DESCRIPTION },
+  { route: "/docs", product: true, title: "Docs — agent-connector", description: DEFAULT_DESCRIPTION },
 ];
 
 for (const post of blogPosts) {
@@ -211,27 +214,27 @@ const OG_HTML = `<!doctype html>
     width: 1200px; height: 630px;
     display: flex; flex-direction: column; justify-content: center;
     padding: 0 96px; gap: 36px;
-    background: #0a0a0b;
-    background-image: radial-gradient(ellipse 80% 60% at 70% -10%, rgba(99, 102, 241, 0.22), transparent),
-      radial-gradient(ellipse 60% 50% at 10% 110%, rgba(20, 184, 166, 0.12), transparent);
+    background: #0d0a16;
+    background-image: radial-gradient(ellipse 80% 60% at 70% -10%, rgba(155, 88, 240, 0.28), transparent),
+      radial-gradient(ellipse 60% 50% at 10% 110%, rgba(138, 89, 249, 0.12), transparent);
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     color: #fafafb;
   }
   .brand { display: flex; align-items: center; gap: 18px; }
   .mark { width: 52px; height: 52px; border-radius: 14px;
-    background: linear-gradient(135deg, #6366f1, #14b8a6);
+    background: #fafafa;
     display: flex; align-items: center; justify-content: center;
     font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 26px; font-weight: 700; color: #fff; }
   .name { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 34px; font-weight: 600; letter-spacing: -0.5px; }
   h1 { font-size: 64px; font-weight: 800; letter-spacing: -2px; line-height: 1.12; max-width: 980px; }
-  h1 .accent { color: #818cf8; }
+  h1 .accent { color: #d3afff; font: italic 1.06em Georgia, serif; }
   .sub { font-size: 28px; line-height: 1.45; color: #a1a1aa; max-width: 940px; }
   .url { position: absolute; bottom: 52px; left: 96px; font-family: ui-monospace, monospace; font-size: 24px; color: #71717a; }
 </style></head>
 <body>
-  <div class="brand"><div class="mark">ac</div><div class="name">agent-connector</div></div>
-  <h1>Write your MCP server + hooks once.<br><span class="accent">Ship to every agent.</span></h1>
-  <div class="sub">One defineConnector() ships your MCP server, hooks, commands, skills &amp; subagents to 42 agent hosts.</div>
+  <div class="brand"><div class="mark"><svg width="52" height="52" viewBox="0 0 32 32" fill="none" stroke="#0d0a16" stroke-width="2.8" stroke-linecap="round"><path d="M10 13a5 5 0 0 1 10 0v6a5 5 0 0 1-5 5M22 19a5 5 0 0 1-10 0v-6a5 5 0 0 1 5-5"/></svg></div><div class="name">agent-connector</div></div>
+  <h1>Your tools.<br><span class="accent">Across agents.</span></h1>
+  <div class="sub">Manage local tools and API keys, or build a connector for 29 featured hosts.</div>
   <div class="url">agent-connector.ai</div>
 </body></html>`;
 
@@ -514,7 +517,10 @@ async function loadDocsRenderer() {
 const docsRenderer = await loadDocsRenderer();
 let renderedBodies = 0;
 for (const page of pages) {
-  if (page.section) {
+  if (page.product) {
+    page.body = docsRenderer.renderProductPage(page.route);
+    renderedBodies++;
+  } else if (page.section) {
     const body = docsRenderer.renderDocsSection(page.section, page.route);
     if (!body) throw new Error(`prerender: no component registered for docs section "${page.section}"`);
     page.body = body;

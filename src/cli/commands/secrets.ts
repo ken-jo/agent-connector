@@ -22,6 +22,7 @@
  * verified before any connector exists.
  */
 
+import { hiddenPrompt, PromptAborted } from "../../core/hidden-prompt.js";
 import { parseArgs } from "node:util";
 
 import {
@@ -59,11 +60,6 @@ const VERB_FLAGS: Record<Verb, readonly ("backend" | "stdin" | "json")[]> = {
 /** Connector id used by `check` when no connector resolves (keystore-only check). */
 const CHECK_FALLBACK_CONNECTOR_ID = "agent-connector";
 
-// Raw-mode key codes the hidden prompt reacts to.
-const KEY_CTRL_C = "\u0003";
-const KEY_CTRL_D = "\u0004";
-const KEY_DELETE = "\u007f";
-
 /** Value-input seam for tests and embedders; production uses the process streams. */
 export interface SecretsIo {
   /** Where a non-interactive `set` reads the value from (default `process.stdin`). */
@@ -72,14 +68,6 @@ export interface SecretsIo {
   isTTY?: boolean;
   /** Hidden-prompt override: label → value (default: a raw-mode TTY prompt). */
   prompt?: (label: string) => Promise<string>;
-}
-
-/** Thrown by the hidden prompt on Ctrl-C. */
-class PromptAborted extends Error {
-  constructor() {
-    super("aborted");
-    this.name = "PromptAborted";
-  }
 }
 
 function isVerb(value: string): value is Verb {
@@ -118,60 +106,6 @@ function stripOneNewline(text: string): string {
   if (text.endsWith("\r\n")) return text.slice(0, -2);
   if (text.endsWith("\n")) return text.slice(0, -1);
   return text;
-}
-
-/**
- * Raw-mode hidden prompt on the controlling TTY: no echo, backspace edits,
- * Enter (or Ctrl-D) submits, Ctrl-C aborts. The label goes to stderr so
- * stdout stays clean for the confirmation line.
- */
-function hiddenPrompt(label: string): Promise<string> {
-  const stdin = process.stdin as NodeJS.ReadStream & {
-    setRawMode?: (mode: boolean) => unknown;
-    isRaw?: boolean;
-  };
-  return new Promise<string>((resolve, reject) => {
-    process.stderr.write(`${label} `);
-    const wasRaw = stdin.isRaw === true;
-    const restoreMode = (): void => {
-      if (typeof stdin.setRawMode === "function") stdin.setRawMode(wasRaw);
-    };
-    // The terminal must not be left in raw mode when the process dies
-    // mid-prompt: restore on exit, and on a signal restore then re-raise it.
-    const SIGNALS: NodeJS.Signals[] = ["SIGTERM", "SIGHUP", "SIGINT"];
-    const onSignal = (signal: NodeJS.Signals): void => {
-      restoreMode();
-      process.removeListener(signal, onSignal);
-      process.kill(process.pid, signal);
-    };
-    process.once("exit", restoreMode);
-    for (const signal of SIGNALS) process.on(signal, onSignal);
-    if (typeof stdin.setRawMode === "function") stdin.setRawMode(true);
-    stdin.setEncoding("utf8");
-    stdin.resume();
-    const chars: string[] = [];
-    const finish = (outcome: () => void): void => {
-      stdin.removeListener("data", onData);
-      process.removeListener("exit", restoreMode);
-      for (const signal of SIGNALS) process.removeListener(signal, onSignal);
-      restoreMode();
-      stdin.pause();
-      process.stderr.write("\n");
-      outcome();
-    };
-    const onData = (chunk: string | Buffer): void => {
-      const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      for (const ch of text) {
-        if (ch === KEY_CTRL_C) return finish(() => reject(new PromptAborted()));
-        if (ch === "\r" || ch === "\n" || ch === KEY_CTRL_D) {
-          return finish(() => resolve(chars.join("")));
-        }
-        if (ch === KEY_DELETE || ch === "\b") chars.pop();
-        else chars.push(ch);
-      }
-    };
-    stdin.on("data", onData);
-  });
 }
 
 // ── Verbs ─────────────────────────────────────────────────────────────────

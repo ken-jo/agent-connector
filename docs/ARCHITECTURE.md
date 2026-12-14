@@ -141,19 +141,24 @@ Distilled from the union of platform behaviors (report §3).
   hosts ship a native analog (TaskCreated/TaskCompleted first candidates). Full
   contract: `llms-full.txt` §2.3.
 - **Hook I/O paradigm taxonomy** (the deepest divergence — exactly three):
-  - **`json-stdio`** (24) — CodeBuddy, Claude Code, Codex, Cursor, VS Code
+  - **`json-stdio`** (26) — CodeBuddy, Claude Code, Codex, Cursor, VS Code
     Copilot, Copilot CLI, Gemini CLI, Droid (Factory), OpenHands, Antigravity
     CLI, Antigravity, JetBrains Copilot, Qwen, Kiro, Kimi, Crush, Goose, Hermes,
-    Amazon Q, Continue, Grok Build, Grok CLI, Devin, Open Interpreter (a Codex
-    fork). One universal hook
-    entrypoint binary reads host JSON, the adapter normalizes it, the dev's
-    handler runs, the adapter formats the reply.
+    Amazon Q, Continue, Grok Build, Grok CLI, Devin, Auggie CLI, Qoder CLI,
+    Open Interpreter (a Codex fork). One hook entrypoint reads host JSON.
+    The adapter normalizes it before dispatch and formats the handler's reply.
   - **`ts-plugin`** (8) — OpenCode, MiMoCode, Kilo CLI, Kilo, Amp, OMP,
     NemoClaw, OpenClaw. Framework *generates* an exported plugin module
     importing the dev's handler.
-  - **`mcp-only`** (10) — Warp, Cline, Trae, Zed, Freebuff, Xum, Pi, Windsurf,
-    Junie, Mistral Vibe. No hook layer; install only the MCP
-    server; detection surfaces "hooks unavailable here."
+  - **`mcp-only`** (14) — Warp, Cline, Trae, Zed, Freebuff, Xum, Pi, Devin Desktop (formerly Windsurf),
+    Junie, Mistral Vibe, LM Studio, Android Studio,
+    Visual Studio Copilot, Claude Desktop. These adapters have no hook layer.
+    Check each adapter's capabilities for supported transports and content
+    surfaces. Android Studio takes remote servers, Claude Desktop launches
+    local commands, and Pi installs content without an MCP registration.
+    Desktop skills for LM Studio Bionic and Claude Desktop are exports for
+    manual import under `<dataRoot>/exports/<host>/<connector-id>/`. An
+    exported file establishes placement only. The app owns the imported copy.
 - **`PlatformCapabilities`** flags (`preToolUse`, `postToolUse`, `preCompact`,
   `sessionStart`, `canModifyArgs`, `canModifyOutput`, `canInjectSessionContext`) —
   the single-API layer queries these and degrades gracefully.
@@ -228,7 +233,7 @@ Distilled from the union of platform behaviors (report §3).
   `maxLines`; adapters write only knobs their host actually supports. SDK helper
   `defineStatusline({ render })` (typed identity) plus types `StatuslineDef` /
   `StatuslineContext` are exported from the package root and `/sdk`.
-  **Deployment (command-driven v1 = antigravity-cli + claude-code + qwen-code):**
+  **Deployment on antigravity-cli, claude-code, droid, qoder-cli and qwen-code.**
   `PlatformCapabilities.supportsStatusline` gates it (read as `?? false`); every
   other adapter emits the standard skip-warn, never a silent drop. Capability
   metadata exposes `statuslineMode` and option support so SDK users can see

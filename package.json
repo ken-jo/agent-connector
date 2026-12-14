@@ -1,8 +1,8 @@
 {
   "name": "@ken-jo/agent-connector",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "type": "module",
-  "description": "Deploy one MCP server to every agent host. Declare it once with defineConnector() and ship a branded package that installs itself into Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf, Zed, Kiro, Warp, OpenCode and 42 agent hosts in all — native config, hooks, skills, Agent Plugins bundle, per-tool token telemetry.",
+  "description": "Deploy one MCP server to every agent host. Declare it once with defineConnector() and ship a branded package that installs itself into Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf, Zed, Kiro, Warp, OpenCode and 48 agent hosts in all — native config, hooks, skills, Agent Plugins bundle, per-tool token telemetry.",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -68,6 +68,7 @@
   },
   "files": [
     "dist",
+    "connectors",
     "NOTICE"
   ],
   "engines": {
@@ -86,14 +87,17 @@
     "generate:site-capabilities": "node scripts/generate-site-adapter-capabilities.mjs",
     "generate:site-verification": "node scripts/generate-site-verification-results.mjs",
     "generate:site-release": "node scripts/generate-site-release-status.mjs",
+    "verify:local-model": "node scripts/verify-local-model.mjs",
     "verify:host": "node scripts/verify-host.mjs",
     "prepublishOnly": "npm run typecheck && npm run build",
     "measure:footprint": "vitest run tests/docs/readme-footprint.test.ts --pool=forks --poolOptions.forks.singleFork=true"
   },
   "dependencies": {
     "@iarna/toml": "^2.2.5",
+    "fflate": "^0.8.4",
     "fzstd": "^0.1.1",
     "gpt-tokenizer": "^2.9.0",
+    "jsonc-parser": "^3.3.1",
     "sql.js": "^1.14.1",
     "yaml": "^2.9.0"
   },

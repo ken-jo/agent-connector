@@ -1,5 +1,8 @@
+import { additionalPlatforms, featuredPlatforms, surfaceCounts } from "@/featured-hosts";
+import { localFeatures } from "@/adapter-capabilities.generated";
+import { manualSkillImport } from "@/platform-data";
 import { useMemo, useState } from "react";
-import { ExternalLink, Github } from "lucide-react";
+import { ExternalLink, Github, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
@@ -28,7 +31,6 @@ import {
   type SurfaceState,
 } from "@/data";
 import {
-  publicCoveragePlatforms,
   starsForPlatform,
 } from "@/components/coverage-wall/public-coverage";
 
@@ -46,6 +48,13 @@ import {
  * this is a React component, not docs-data.
  */
 
+// Both distributions expose a `grok` command. Keep the adapter IDs stable.
+function coverageName({ id, name }: Platform) {
+  if (id === "grok-cli") return `${name} (Superagent community)`;
+  if (id === "grok-build") return `${name} (official)`;
+  return name;
+}
+
 /** Where a card's surface/handler links land in the dev docs. */
 const HANDLER_DOC: Record<"statusline" | "actions", string> = {
   statusline: "/docs/dev/surfaces#statusline",
@@ -57,64 +66,41 @@ function coverageTierFor(id: string): CoverageTier {
   return tierOf(id, starsForPlatform(id));
 }
 
-/**
- * Per-tier card treatment — a graded rank palette, theme-aware.
- *
- * The card uses a background-IMAGE gradient in BOTH themes and NO
- * background-COLOR. This is deliberate: `cn()` runs twMerge, which treats
- * `bg-{color}` and `bg-gradient-*` as ONE conflict group and would drop one —
- * a light `bg-{tier}-100` then bleeds through the translucent dark gradient
- * (bright-pastel-in-dark bug). Light stops differ from dark stops only by the
- * `dark:` variant, so twMerge keeps both, and with no solid bg-color nothing
- * bleeds. Light = a readable `from-{tier}-100 to-{tier}-200` gradient; `dark:`
- * = the ORIGINAL subtle translucent gradient. `frontier` is the premium
- * closed/promoted tier; the eight OSS star tiers step down a cool→warm ramp,
- * distinguishable in BOTH themes. The chips stay solid translucent bg-color —
- * no competing gradient there, so they are left as-is.
- */
-export const tierStyle: Record<CoverageTier, { card: string; chip: string; label: string }> = {
+/** Only the badge carries the rank color. */
+export const tierStyle: Record<CoverageTier, { chip: string; label: string }> = {
   frontier: {
-    card: "bg-gradient-to-br from-amber-100 to-amber-200 border-amber-300 shadow-sm dark:border-amber-400/40 dark:from-amber-500/20 dark:to-yellow-600/10 dark:shadow-amber-500/10",
     chip: "border-amber-400 bg-amber-200 text-amber-900 dark:border-amber-400/50 dark:bg-amber-400/15 dark:text-amber-200",
     label: "★ Frontier",
   },
   Challenger: {
-    card: "bg-gradient-to-br from-fuchsia-100 to-fuchsia-200 border-fuchsia-300 dark:border-fuchsia-400/40 dark:from-fuchsia-500/20 dark:to-violet-600/10",
     chip: "border-fuchsia-400 bg-fuchsia-200 text-fuchsia-900 dark:border-fuchsia-400/50 dark:bg-fuchsia-400/15 dark:text-fuchsia-200",
     label: "★80k+",
   },
   Grandmaster: {
-    card: "bg-gradient-to-br from-rose-100 to-rose-200 border-rose-300 dark:border-rose-400/40 dark:from-rose-500/18 dark:to-red-600/10",
     chip: "border-rose-400 bg-rose-200 text-rose-900 dark:border-rose-400/50 dark:bg-rose-400/15 dark:text-rose-200",
     label: "★50k+",
   },
   Master: {
-    card: "bg-gradient-to-br from-purple-100 to-purple-200 border-purple-300 dark:border-purple-400/35 dark:from-purple-500/16 dark:to-indigo-600/10",
     chip: "border-purple-400 bg-purple-200 text-purple-900 dark:border-purple-400/50 dark:bg-purple-400/15 dark:text-purple-200",
     label: "★25k+",
   },
   Diamond: {
-    card: "bg-gradient-to-br from-sky-100 to-sky-200 border-sky-300 dark:border-sky-400/35 dark:from-sky-500/16 dark:to-blue-600/10",
     chip: "border-sky-400 bg-sky-200 text-sky-900 dark:border-sky-400/50 dark:bg-sky-400/15 dark:text-sky-200",
     label: "★15k+",
   },
   Platinum: {
-    card: "bg-gradient-to-br from-teal-100 to-teal-200 border-teal-300 dark:border-teal-400/35 dark:from-teal-500/14 dark:to-cyan-600/8",
     chip: "border-teal-400 bg-teal-200 text-teal-900 dark:border-teal-400/50 dark:bg-teal-400/15 dark:text-teal-200",
     label: "★8k+",
   },
   Gold: {
-    card: "bg-gradient-to-br from-yellow-100 to-yellow-200 border-yellow-400 dark:border-yellow-500/30 dark:from-yellow-600/14 dark:to-amber-700/8",
     chip: "border-yellow-500 bg-yellow-200 text-yellow-900 dark:border-yellow-500/50 dark:bg-yellow-500/15 dark:text-yellow-200",
     label: "★3k+",
   },
   Silver: {
-    card: "bg-gradient-to-br from-slate-100 to-slate-200 border-slate-300 dark:border-slate-300/25 dark:from-slate-400/12 dark:to-slate-500/6",
     chip: "border-slate-400 bg-slate-200 text-slate-800 dark:border-slate-300/40 dark:bg-slate-300/12 dark:text-slate-200",
     label: "★1k+",
   },
   Bronze: {
-    card: "bg-gradient-to-br from-orange-100 to-orange-200 border-orange-300 dark:border-orange-800/35 dark:from-orange-900/20 dark:to-amber-950/10",
     chip: "border-orange-400 bg-orange-200 text-orange-900 dark:border-orange-700/50 dark:bg-orange-800/20 dark:text-orange-200",
     label: "★0+",
   },
@@ -268,6 +254,7 @@ const lifecycleChip: Record<HostLifecycle["status"], string> = {
  */
 function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean }) {
   const paradigm = paradigms.find((p) => p.id === platform.paradigm)!;
+  const local = localFeatures[platform.id];
   const ffShortLabels = formFactorShortLabels(platform.id);
   const supported = surfaceChips
     .filter((c) => platform.surfaces[c.key])
@@ -296,10 +283,10 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
   return (
     <div
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-lg border px-3.5 py-2.5 transition-colors",
+        "group relative flex flex-col overflow-hidden rounded-2xl border p-4 transition-colors",
         dimmed
           ? "border-border bg-muted/20 opacity-60 grayscale hover:opacity-90"
-          : cn("hover:border-foreground/40 focus-within:border-foreground/50", style.card),
+          : "bg-[var(--panel)] border-[var(--line)] hover:border-[var(--tone)] focus-within:border-[var(--tone)]",
       )}
       title={`${platform.name} (${paradigm.label}) · ${tierTitle} — supports: ${supported}`}
     >
@@ -309,7 +296,7 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
           aria-hidden="true"
         />
         <span className="min-w-0 break-words text-sm font-semibold leading-snug text-foreground">
-          {platform.name}
+          {coverageName(platform)}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1 self-start">
           {ffShortLabels.map((label) => (
@@ -335,7 +322,7 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
           ) : null}
         </span>
       </div>
-      <div className="mt-1.5 flex items-center gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <span
           className={cn(
             "rounded border px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase leading-none tracking-wide",
@@ -400,6 +387,19 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
           );
         })}
       </div>
+      {local && (
+        <div className="mt-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+          <Link className="hover:underline" to="/docs/user/manager">
+            {local.mcp ? "MCP inventory" : "No MCP inventory"}
+          </Link>
+          <Link className="hover:underline" to="/docs/user/coverage-confidence">
+            Usage · {local.usage === "local" ? "Local logs" : local.usage === "synced" ? "Synced cache" : "No reader"}
+          </Link>
+        </div>
+      )}
+      {manualSkillImport(platform.id) && (
+        <p className="mt-2 text-xs text-muted-foreground">{manualSkillImport(platform.id)}</p>
+      )}
       {litHandlers.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-border/50 pt-2">
           {litHandlers.map((c) => (
@@ -421,7 +421,7 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
       <Link
         to={`/agents/${platform.id}`}
         aria-label={`${platform.name} — open the architecture page`}
-        className="mt-2.5 inline-flex w-fit items-center gap-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40"
+        className="mt-auto pt-4 inline-flex w-fit items-center gap-1 text-xs font-medium text-[var(--tone)] transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40"
       >
         Architecture <span aria-hidden="true">→</span>
       </Link>
@@ -435,7 +435,8 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
  * (closed → Frontier; OSS → GitHub-stars tier), computed at render from the
  * build-fetched star snapshot.
  */
-const wallPlatforms: Platform[] = [...publicCoveragePlatforms].sort(byParadigmFamilyName);
+const wallPlatforms = [...featuredPlatforms].sort(byParadigmFamilyName);
+const additionalCounts = surfaceCounts(additionalPlatforms).filter(s => s.count > 0);
 
 /**
  * The eight surface filter tags — the 6 content surfaces + the 2
@@ -541,6 +542,7 @@ function matchesTier(platform: Platform, enabled: Set<CoverageTier>): boolean {
  * STABLE partition preserves comparator order within each group.
  */
 export function CoverageWall() {
+  const [query, setQuery] = useState("");
   const [enabledTypes, setEnabledTypes] = useState<Set<FormFactorId>>(
     () => new Set(TYPE_KEYS),
   );
@@ -598,6 +600,7 @@ export function CoverageWall() {
     });
 
   const reset = () => {
+    setQuery("");
     setEnabledTypes(new Set(TYPE_KEYS));
     setEnabledServerTypes(new Set(SERVER_TYPE_KEYS));
     setEnabledSurfaces(new Set(SURFACE_KEYS));
@@ -610,7 +613,9 @@ export function CoverageWall() {
     // that order within the matching group and within the dimmed group.
     const match: Platform[] = [];
     const dim: Platform[] = [];
+    const search = query.trim().toLowerCase();
     for (const p of wallPlatforms) {
+      if (!p.name.toLowerCase().includes(search) && !p.id.includes(search)) continue;
       const isMatch =
         matchesType(p, enabledTypes) &&
         matchesServerType(p, enabledServerTypes) &&
@@ -620,37 +625,33 @@ export function CoverageWall() {
       (isMatch ? match : dim).push(p);
     }
     return { match, dim };
-  }, [enabledTypes, enabledServerTypes, enabledSurfaces, enabledTiers, enabledSpecs]);
+  }, [query, enabledTypes, enabledServerTypes, enabledSurfaces, enabledTiers, enabledSpecs]);
 
   return (
     <div>
-      <div className="mx-auto max-w-5xl rounded-lg border border-border bg-card/35 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1 font-mono font-semibold uppercase tracking-wide text-foreground">
-              <span className="size-2 rounded-full bg-emerald-500" />
-              Index
-            </span>
-            <span>{ordered.match.length} matched</span>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
-            <span>{ordered.dim.length} dimmed</span>
-            <span aria-hidden="true" className="text-muted-foreground/40">
-              ·
-            </span>
-            <span>Type ∩ Server ∩ Tier ∩ Spec ∩ Surface</span>
-          </div>
+      <div className="mx-auto max-w-5xl">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="ac-search">
+            <Search size={18} aria-hidden="true" />
+            <input type="search" aria-label="Find a host" placeholder="Find a host by name"
+              value={query} onChange={event => setQuery(event.target.value)} />
+          </label>
+          <span role="status" className="text-sm text-muted-foreground">
+            {ordered.match.length} of {featuredPlatforms.length} hosts
+            {ordered.dim.length > 0 && ` · ${ordered.dim.length} dimmed`}
+          </span>
           <button
             type="button"
             onClick={reset}
-            className="rounded-full border border-border px-2 py-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40"
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40"
           >
             Reset
           </button>
         </div>
 
-        <div className="mt-2 grid gap-2.5">
+        <details className="mt-4 rounded-xl border border-border bg-card/40 p-4">
+          <summary className="cursor-pointer text-sm font-medium">Filter by host type, server or feature</summary>
+          <div className="mt-4 grid gap-3">
           <div className="grid gap-1.5 sm:grid-cols-[4.5rem_1fr] sm:items-start">
             <div className="font-mono text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Type
@@ -856,16 +857,36 @@ export function CoverageWall() {
               })}
             </div>
           </div>
-        </div>
+          </div>
+        </details>
+        {ordered.match.length + ordered.dim.length === 0 && (
+          <p className="mt-8 text-center text-muted-foreground">No hosts found. Try another name or reset the search.</p>
+        )}
       </div>
 
-      <div className="mx-auto mt-8 grid max-w-5xl grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="mx-auto mt-6 grid max-w-5xl grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {ordered.match.map((pl) => (
           <AgentEntry key={pl.id} platform={pl} />
         ))}
         {ordered.dim.map((pl) => (
           <AgentEntry key={pl.id} platform={pl} dimmed />
         ))}
+      </div>
+      <div className="mx-auto mt-8 max-w-5xl">
+        {additionalPlatforms.length > 0 && (
+          <div className="mt-3 rounded-lg border border-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-medium">Shared features for other hosts</h3>
+            </div>
+            <ul className="mt-3 flex flex-wrap gap-2 text-xs">
+              {additionalCounts.map(({ key, label, count }) => (
+                <li key={key} className="rounded bg-muted px-2 py-1">
+                  {label} <strong>{count === additionalPlatforms.length ? "all" : "partial"}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -876,7 +897,7 @@ export function TierLegend() {
   return (
     <div className="flex flex-col items-center gap-2">
       <p className="text-center text-xs text-muted-foreground">
-        Card color = rank tier. <span className="text-foreground">★ Frontier</span>{" "}
+        Badge color indicates rank. <span className="text-foreground">★ Frontier</span>{" "}
         = closed or promoted flagship; OSS tiers show the minimum GitHub star
         threshold, while promoted OSS still shows its actual stars.
       </p>

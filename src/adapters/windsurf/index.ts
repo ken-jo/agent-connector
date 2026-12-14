@@ -109,7 +109,7 @@ interface WindsurfRemoteServer {
 
 export class WindsurfAdapter extends BaseAdapter implements Adapter {
   readonly id: PlatformId = HOST;
-  readonly name = "Windsurf";
+  readonly name = "Devin Desktop (formerly Windsurf)";
   readonly paradigm: HookParadigm = "mcp-only";
 
   readonly capabilities: PlatformCapabilities = {
@@ -167,8 +167,8 @@ export class WindsurfAdapter extends BaseAdapter implements Adapter {
       configPath: userMcp,
       scope: "user",
       reason: installed
-        ? `found Windsurf config under ${userDir}`
-        : `no Windsurf config at ${userDir}`,
+        ? `found ${this.name} config under ${userDir}`
+        : `no ${this.name} config at ${userDir}`,
       confidence: installed ? "high" : "low",
     };
   }
@@ -348,7 +348,7 @@ export class WindsurfAdapter extends BaseAdapter implements Adapter {
           path: this.commandPath(ctx, cmd.name),
           detail:
             `workflow "${cmd.name}" is ${rendered.length} chars ` +
-            `(Windsurf caps each workflow at ${WORKFLOW_MAX_CHARS}); ` +
+            `(Devin Desktop caps each workflow at ${WORKFLOW_MAX_CHARS}); ` +
             `the host may reject or truncate it — trim the command`,
         });
       }
@@ -434,7 +434,7 @@ export class WindsurfAdapter extends BaseAdapter implements Adapter {
       ];
     }
 
-    // Windsurf has no project-level MCP config (user scope only — the docs
+    // Devin Desktop has no project-level MCP config (user scope only — the docs
     // document only ~/.codeium/windsurf/mcp_config.json). A project-scope
     // install is reported as a skip rather than written into the project tree.
     if (ctx.scope === "project") {
@@ -443,7 +443,7 @@ export class WindsurfAdapter extends BaseAdapter implements Adapter {
           platform: this.id,
           action: "skip",
           detail:
-            "Windsurf has no project-level MCP config (user scope only); " +
+            "Devin Desktop has no project-level MCP config (user scope only); " +
             "re-run with --scope user",
         },
       ];
@@ -550,14 +550,14 @@ export class WindsurfAdapter extends BaseAdapter implements Adapter {
     return resolveEnvRefsDeep({ ...env });
   }
 
-  // ── Hooks (unavailable — Windsurf is mcp-only) ────────────────────────────
+  // ── Hooks (unavailable — Devin Desktop is mcp-only) ────────────────────────────
 
   installHooks(_ctx: InstallContext): ChangeRecord[] {
     return [
       {
         platform: this.id,
         action: "skip",
-        detail: "hooks unavailable (Windsurf is mcp-only)",
+        detail: "hooks unavailable (Devin Desktop is mcp-only)",
       },
     ];
   }
@@ -567,7 +567,7 @@ export class WindsurfAdapter extends BaseAdapter implements Adapter {
       {
         platform: this.id,
         action: "skip",
-        detail: "hooks unavailable (Windsurf is mcp-only)",
+        detail: "hooks unavailable (Devin Desktop is mcp-only)",
       },
     ];
   }

@@ -178,6 +178,8 @@ export class JetBrainsCopilotAdapter extends BaseAdapter implements Adapter {
     // > MCP). The UI accepts local stdio servers AND remote Streamable HTTP / SSE
     // servers; AC writes no file, so this list only describes what the UI accepts
     // (install reports a UI-managed warn for every transport).
+    manualMcpRegistration: true,
+    interactionReceiver: "jetbrains" as const,
     transports: ["stdio", "http", "sse"],
     // Content surfaces: JetBrains Copilot consumes the GitHub Copilot .github/
     // files (it has no distinct authoring location), so it is an ALIAS of the

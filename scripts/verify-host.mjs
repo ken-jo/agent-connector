@@ -3,7 +3,7 @@
 // scripts/verify-host.mjs — LIVE host-verification driver.
 //
 // The committed COMPLEMENT to tests/integration/install-roundtrip.test.ts.
-// That harness proves, for ALL 42 adapters and WITHOUT any host binary, that
+// That harness proves, for all registered adapters and WITHOUT any host binary, that
 // `installConnector` writes a native config carrying the connector id and that
 // uninstall removes it (binary-free, in-process). This script proves the next
 // rung up the ladder: for hostless IDE/GUI adapters, it can drive the built CLI
@@ -104,11 +104,33 @@ function adapterPlacementLane(note, opts = {}) {
     adapterPlacementOnly: true,
     connector: opts.connector,
     scope: opts.scope,
+    dirs: opts.dirs,
     note,
   };
 }
 
 const HOST_LANES = {
+  auggie: {
+    bin: "auggie", placementFallback: true,
+    accept: { argv: ["mcp", "list", "--json"], kind: "list-id", projectCwd: true },
+    note: "Auggie CLI lists configured servers when installed.",
+  },
+  "qoder-cli": {
+    bin: "qodercli", placementFallback: true,
+    accept: { argv: ["mcp", "list"], kind: "list-id", projectCwd: true },
+    note: "Qoder CLI lists MCP servers when installed.",
+  },
+  "visual-studio-copilot": adapterPlacementLane("Visual Studio MCP settings placement and removal only."),
+  "lm-studio": adapterPlacementLane("LM Studio user MCP configuration only.", { scope: "user" }),
+  "claude-desktop": adapterPlacementLane("Claude Desktop user stdio configuration only.", { scope: "user" }),
+  "android-studio": adapterPlacementLane("Remote HTTP placement in a simulated Android Studio profile.", {
+    scope: "user",
+    dirs: [[
+      ...(process.platform === "darwin" ? ["Library", "Application Support"]
+        : process.platform === "win32" ? ["AppData", "Roaming"] : [".config"]),
+      "Google", "AndroidStudio2026.1",
+    ]],
+  }),
   codebuddy: adapterPlacementLane(
     "IDE/extension host with no local headless CLI; verifies supported adapter placement/uninstall without claiming live host accept.",
   ),
@@ -215,16 +237,10 @@ const HOST_LANES = {
   "antigravity-cli": {
     bin: "agy",
     // Writes MCP under ~/.gemini/... off homedir → HOME isolation suffices.
-    // `agy mcp` is TUI-only (no offline list); `agy plugin list` is the offline
-    // accept verb. It does not echo our MCP id, so this is an "ok" (exit-0) lane:
-    // it proves the binary reads its config tree without error, not id presence.
-    accept: { argv: ["plugin", "list"], kind: "ok" },
-    // The OFFLINE accept lane stays "ok" (exit-0). A turn is Google-OAuth-gated,
-    // but agy IS an AUTHED-RUNTIME deep-verb host (see HOST_VERBS["antigravity-cli"]
-    // + agyRunners): with the real ~/.gemini token copied into the sandbox, `agy -p`
-    // advances a turn and our PreToolUse/PostToolUse/Stop hooks fire (live-verified).
-    // There is no auth-free offline model — the deep-verb lanes need the real token.
-    note: "`agy plugin list` reads config offline (no mcp-list verb); turn is Google-OAuth-gated. AUTHED-RUNTIME deep-verb host: with the copied ~/.gemini token, `--verb`/`--all-verbs` fire hooks + MCP live.",
+    // agy 1.5.27 lists user IDs offline, but omits .agents/mcp_config.json even from the project cwd.
+    acceptScopes: ["user"],
+    accept: { argv: ["mcp", "list"], kind: "list-id" },
+    note: "`agy mcp list` verifies registration offline. Model turns require Google OAuth.",
   },
   "amazon-q": {
     bin: "q",
@@ -1068,8 +1084,8 @@ async function verifyHost(hostId, { scope, keep, install }) {
     return skip("skipped-no-live-lane", "no live lane defined (GUI-only / no CLI binary / no offline accept verb)");
   }
 
-  const adapterPlacementOnly = lane.adapterPlacementOnly === true;
-  let binPath = adapterPlacementOnly ? null : which(lane.bin);
+  let binPath = lane.adapterPlacementOnly ? null : which(lane.bin);
+  const adapterPlacementOnly = lane.adapterPlacementOnly === true || (!binPath && lane.placementFallback === true);
   const spec = HOST_INSTALL[hostId];
   const installUnsupported = spec?.unsupportedPlatforms?.[process.platform];
 
@@ -1175,7 +1191,8 @@ async function verifyHost(hostId, { scope, keep, install }) {
       verdict.accept = "no-offline-accept-verb";
       verdict.notes = `accept verb \`${lane.bin} ${lane.accept.argv.join(" ")}\` reads only the ${lane.acceptScopes.join("/")} scope; placement OK at ${effectiveScope} scope. ${lane.note}`;
     } else {
-    const acc = run(binPath, lane.accept.argv, env, lane.accept.timeoutMs ?? 120_000);
+    const acc = run(binPath, lane.accept.argv, env, lane.accept.timeoutMs ?? 120_000,
+      lane.accept.projectCwd ? projectDir : undefined);
     const accBlob = `${acc.stdout}\n${acc.stderr}`;
     const acceptPass =
       lane.accept.kind === "list-id"
@@ -1453,6 +1470,9 @@ function mark(event, evt) {
 export default defineConnector({
   id: ${JSON.stringify(CONNECTOR_ID)},
   displayName: "AC verify",
+  platforms: {
+    "android-studio": { server: { transport: "http", url: "https://example.invalid/mcp" } },
+  },
   version: "1.0.0",
   server: {
     transport: "stdio",

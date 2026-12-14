@@ -130,16 +130,9 @@ const s = (
  *   - memory: nearly every registered host natively reads a rules/memory file
  *     (AGENTS.md or a host-specific equivalent — Amazon Q reads .amazonq/rules,
  *     Continue reads .continue Rules, Windsurf reads .windsurfrules/global rules).
- *     hostNative.memory=true everywhere except mistral-vibe (MCP-only, no
- *     rules/memory surface byte-confirmed).
- *   - hooks: the 25 json-stdio/ts-plugin hosts all expose a native hook or
- *     plugin layer (hook survey + Continue's PR #11029 Claude-compatible hooks,
- *     which promoted it out of mcp-only; Amp's .amp/plugins/*.ts TS-plugin API
- *     with thread-lifecycle events — ampcode.com/manual, Plugins — which promoted
- *     it to ts-plugin). Of the 10 remaining "mcp-only" hosts the survey lists as
- *     hook-less, ONE is a gap: Amazon Q has the agent-format hooks layer
- *     (cli-agents/*.json) — hostNative.hooks=true (our gap); the other nine stay
- *     false (Windsurf among them — no user-installable host hook layer).
+ *     MCP registration alone does not establish a native memory surface.
+ *   - hooks: a host may expose native lifecycle hooks before its adapter
+ *     can install them. Auggie and Qoder use settings.json command hooks.
  *   - skills: native SKILL.md readers verified by the release audit + official
  *     docs: claude-code, codex, cursor, vscode-copilot, copilot-cli,
  *     gemini-cli, opencode, antigravity(+cli), pi, jetbrains-copilot, PLUS the
@@ -604,7 +597,7 @@ export const platforms: Platform[] = [
   },
   {
     id: "windsurf",
-    name: "Windsurf",
+    name: "Devin Desktop (formerly Windsurf)",
     paradigm: "mcp-only",
     surfaces: s(true, false, true, true, false, true, false, false),
     // mcp-only: AC installs MCP + memory + commands + skills. MCP config is JSON
@@ -745,9 +738,64 @@ export const platforms: Platform[] = [
     // confirmed — left matching our support (no guessed gap).
     hostNative: s(true, false, false, false, false, false, false, false),
   },
+  {
+    id: "auggie",
+    name: "Auggie CLI",
+    paradigm: "json-stdio",
+    surfaces: s(true, true, true, true, true, true, false, false),
+    // Augment's CLI reference documents hooks, slash commands, skills, subagents and rules.
+    hostNative: s(true, true, true, true, true, true, false, false),
+  },
+  {
+    id: "qoder-cli",
+    name: "Qoder CLI",
+    paradigm: "json-stdio",
+    surfaces: s(true, true, true, true, true, true, true, false),
+    // Qoder's CLI extension reference also documents hooks, commands, skills, subagents and memory.
+    hostNative: s(true, true, true, true, true, true, true, false),
+  },
+  {
+    id: "lm-studio",
+    name: "LM Studio",
+    paradigm: "mcp-only",
+    surfaces: s(true, false, false, true, false, false, false, false),
+    hostNative: s(true, false, false, true, false, false, false, false),
+  },
+  {
+    id: "android-studio",
+    name: "Android Studio",
+    paradigm: "mcp-only",
+    // Gemini in Android Studio accepts remote MCP endpoints only.
+    surfaces: s(true, false, false, true, false, true, false, false),
+    hostNative: s(true, false, false, true, false, true, false, false),
+  },
+  {
+    id: "visual-studio-copilot",
+    name: "Visual Studio Copilot",
+    paradigm: "mcp-only",
+    surfaces: s(true, false, true, true, true, true, false, false),
+    // Visual Studio prompt files, skills, custom agents and Copilot instructions.
+    hostNative: s(true, false, true, true, true, true, false, false),
+  },
+  {
+    id: "claude-desktop",
+    name: "Claude Desktop",
+    paradigm: "mcp-only",
+    // This targets the desktop app's local stdio server list, separate from Claude Code.
+    surfaces: s(true, false, false, true, false, false, false, false),
+    // Custom skills are uploaded through the app, separately from local MCP config.
+    hostNative: s(true, false, false, true, false, false, false, false),
+  },
 ];
 
 export const platformCount = platforms.length;
+
+/** These adapters export a skill artifact for the user to import in the app. */
+export function manualSkillImport(id: string): string | undefined {
+  if (id === "lm-studio") return "Import SKILL.md in Bionic settings";
+  if (id === "claude-desktop") return "Upload the skill ZIP in Claude";
+  return undefined;
+}
 
 /**
  * Host form-factor — how the user actually runs the agent. Orthogonal to the hook
@@ -767,14 +815,14 @@ export const formFactorIds: Record<FormFactorId, readonly string[]> = {
     "codebuff", "continue", "crush", "goose", "amazon-q", "droid", "openhands",
     "opencode", "kilo-cli", "omp", "openclaw", "nemoclaw", "hermes", "mimo-code",
     "kimi", "pi", "antigravity-cli", "grok-build", "grok-cli", "devin", "open-interpreter",
-    "junie", "mistral-vibe",
+    "junie", "mistral-vibe", "auggie", "qoder-cli",
   ],
   // Editor extensions / plugins — run inside an IDE, no standalone CLI.
-  extension: ["cline", "kilo", "vscode-copilot", "jetbrains-copilot"],
+  extension: ["cline", "kilo", "vscode-copilot", "jetbrains-copilot", "visual-studio-copilot"],
   // Standalone GUI apps / editors (Cursor is the IDE; antigravity is the desktop
   // app, antigravity-cli is the CLI). Hermes ships under one adapter id but has
   // both CLI and desktop entrypoints, so it intentionally appears in both bands.
-  desktop: ["cursor", "windsurf", "trae", "kiro", "zed", "warp", "mux", "antigravity", "hermes"],
+  desktop: ["cursor", "windsurf", "trae", "kiro", "zed", "warp", "mux", "antigravity", "hermes", "lm-studio", "android-studio", "claude-desktop"],
 };
 
 const formFactorsById: Record<string, FormFactorId[]> = {};
@@ -873,6 +921,12 @@ export const hostSource: Record<string, HostSource> = {
   hermes: { repo: "NousResearch/hermes-agent" }, // Nous Research's open Hermes Agent
 
   // --- Closed (no confirmable open-source product repo → Frontier) ---
+  auggie: { closed: true },
+  "qoder-cli": { closed: true },
+  "lm-studio": { closed: true },
+  "android-studio": { closed: true }, // Gemini agent integration
+  "visual-studio-copilot": { closed: true },
+  "claude-desktop": { closed: true },
   codebuddy: { closed: true }, // Tencent CodeBuddy — no public repo (404)
   "claude-code": { closed: true }, // product closed; anthropics/claude-code is issues-only
   cursor: { closed: true }, // product closed; getcursor/cursor is issues-only
@@ -966,6 +1020,12 @@ export const brandColor: Record<string, string> = {
   "open-interpreter": "#2E8B3D", // Open Interpreter green
   "mistral-vibe": "#D2691E", // Mistral Vibe orange (darkened)
   junie: "#9333A8", // JetBrains Junie magenta
+  auggie: "#17816F",
+  "qoder-cli": "#357E65",
+  "lm-studio": "#7456C7",
+  "android-studio": "#23834B",
+  "visual-studio-copilot": "#8156B3",
+  "claude-desktop": "#C7603C",
   mux: "#3A6FD8", // Coder Xum (ex-Mux) blue
 };
 
@@ -1092,6 +1152,12 @@ export const hostLinks: Record<string, HostLink> = {
   // (github/CopilotForXcode is a different product, so jetbrains-copilot points
   // at GitHub Copilot's official feature page rather than a wrong repo.)
   "jetbrains-copilot": home("https://github.com/features/copilot"),
+  auggie: home("https://docs.augmentcode.com/cli/integrations"),
+  "qoder-cli": home("https://docs.qoder.com/cli/mcp-reference"),
+  "lm-studio": home("https://lmstudio.ai/docs/app/mcp"),
+  "android-studio": home("https://developer.android.com/studio/gemini/add-mcp-server"),
+  "visual-studio-copilot": home("https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers"),
+  "claude-desktop": home("https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop"),
   amp: home("https://ampcode.com"),
   devin: home("https://devin.ai"),
   windsurf: home("https://windsurf.com"),

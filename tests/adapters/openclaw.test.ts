@@ -456,6 +456,17 @@ describe("openclaw adapter (ts-plugin) render + dual registration", () => {
     expect(secondHooks.every((c) => c.action === "skip")).toBe(true);
   });
 
+  it("checks a standalone MCP sidecar without requiring a plugin", () => {
+    const bare = buildCtx(projectDir, defineConnector({
+      id: CONNECTOR_ID, server: { transport: "stdio", command: "node" },
+    }));
+    openclawAdapter.installServer(bare);
+    const check = openclawAdapter.getHealthChecks(bare).find(c => c.name.includes("dual registration"))!;
+    expect(check.check().status).toBe("OK");
+    openclawAdapter.uninstallServer(bare);
+    expect(check.check().status).toBe("FAIL");
+  });
+
   it("getHealthChecks PASSES when both registrations are present", () => {
     openclawAdapter.installServer(ctx);
     openclawAdapter.installHooks(ctx);

@@ -203,6 +203,7 @@ export class KiloAdapter extends BaseAdapter implements Adapter {
     canModifyOutput: true,
     canInjectSessionContext: true,
     // Kilo Code registers stdio, SSE, and Streamable HTTP MCP servers.
+    interactionReceiver: "vscode" as const,
     transports: ["stdio", "sse", "http"],
     // Content surfaces: commands, skills (since 7.x rebuild), and subagents.
     supportsCommands: true,

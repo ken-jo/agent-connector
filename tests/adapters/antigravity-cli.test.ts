@@ -11,7 +11,7 @@
  *   • identity   → id "antigravity-cli", a fork of AntigravityAdapter.
  *   • MCP user-config → LIVE-PROVEN (agy v1.0.5): resolves to ~/.gemini/config/
  *                  (its candidate[0]), NOT the IDE's ~/.gemini/antigravity/;
- *                  prefer-existing still honors a legacy IDE antigravity/ file.
+ *                  an existing IDE file stays untouched.
  *   • runtime    → parseEvent stamps hostPlatform = antigravity-cli (so a
  *                  CLI-installed hook dispatches back to THIS adapter).
  *   • surfaces   → project scope is IDENTICAL to the IDE (inherited): writes the
@@ -188,14 +188,36 @@ describe("antigravity-cli MCP user-config resolution", () => {
     expect(existsSync(ideDefault)).toBe(false);
   });
 
-  it("prefer-existing: an existing IDE antigravity/ file is still honored", () => {
+  it("keeps the CLI config separate when a legacy IDE config already exists", () => {
     const home = freshProject("ac-antigcli-prefer-ide-");
     const ctx = buildCtx(home, stdioConnector(), "user");
     const idePath = join(home, ".gemini", "antigravity", "mcp_config.json");
     mkdirSync(join(home, ".gemini", "antigravity"), { recursive: true });
     writeFileSync(idePath, "{}\n");
-    // config/ absent but antigravity/ present → prefer-existing honors the legacy file.
-    expect(antigravityCliAdapter.getServerConfigPath(ctx)).toBe(idePath);
+    process.env[ENV_VAR] = ENV_LITERAL;
+    antigravityCliAdapter.installServer(ctx);
+    const cliPath = join(home, ".gemini", "config", "mcp_config.json");
+    expect(readJson(cliPath).mcpServers[CONNECTOR_ID]).toBeDefined();
+    expect(readJson(idePath)).toEqual({});
+    antigravityCliAdapter.uninstallServer(ctx);
+    expect(readJson(idePath)).toEqual({});
+  });
+
+  it("checks the effective transport before writing a project server", () => {
+    const home = freshProject("ac-agy-remote-");
+    const connector = defineConnector({
+      id: CONNECTOR_ID, displayName: "Remote", version: "1.0.0",
+      server: { transport: "sse", url: "https://example.org/mcp" },
+    });
+    const ctx = buildCtx(home, connector);
+    const path = join(home, ".agents", "mcp_config.json");
+    expect(antigravityCliAdapter.installServer(ctx)).toMatchObject([{ action: "warn", detail: expect.stringContaining("sse") }]);
+    expect(existsSync(path)).toBe(false);
+    const override = buildCtx(home, {
+      ...connector, platforms: { "antigravity-cli": { server: { transport: "http" } } },
+    });
+    antigravityCliAdapter.installServer(override);
+    expect(readJson(path).mcpServers[CONNECTOR_ID]).toEqual({ serverUrl: "https://example.org/mcp" });
   });
 });
 
@@ -264,7 +286,7 @@ describe("antigravity-cli content surfaces (inherited from the IDE)", () => {
 // ─────────────────────────────────────────────────────────────────────────
 
 describe("antigravity-cli E1 extension-event degradation", () => {
-  it("INHERITS the IDE adapter's capability surface except the TWO CLI divergences", () => {
+  it("inherits IDE capabilities with CLI transport, statusline and hook overrides", () => {
     // The CLI fork diverges from the IDE adapter in the CLI-only statusline
     // capability plus one hook capability:
     //   • supportsStatusline (the `agy` custom status line, CLI-only ADD), and
@@ -272,9 +294,10 @@ describe("antigravity-cli E1 extension-event degradation", () => {
     //   • sessionStart: false (the `agy` CLI does NOT recognize a SessionStart
     //     hook — live-verified; the IDE app keeps sessionStart: true).
     // Assert the surfaces are otherwise structurally identical by overlaying just
-    // those two flags.
+    // the CLI-specific fields, including the narrower transport list.
     expect(antigravityCliAdapter.capabilities).toStrictEqual({
       ...antigravityAdapter.capabilities,
+      transports: ["stdio", "http"],
       supportsStatusline: true,
       statuslineMode: "command-stdin",
       sessionStart: false,

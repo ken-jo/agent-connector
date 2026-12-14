@@ -1,10 +1,6 @@
+import { featuredHostIds, publicCoveragePlatforms, surfaceCounts } from "@/featured-hosts";
 import coverageStars from "@/coverage-stars.generated.json";
-import {
-  adapterCapabilityProfiles,
-  generatedSurfaceKeys,
-  generatedSurfaceLabels,
-  type GeneratedSurfaceKey,
-} from "@/adapter-capabilities.generated";
+import { adapterCapabilityProfiles } from "@/adapter-capabilities.generated";
 import {
   hostVerificationResults,
   verificationLevelDescriptions,
@@ -16,8 +12,6 @@ import {
 import {
   hostSource,
   isPublicCoverageHost,
-  platforms,
-  type Platform,
 } from "@/data";
 
 const STARS: Record<string, number> = coverageStars;
@@ -30,9 +24,7 @@ export function starsForPlatform(id: string): number | undefined {
 /** The curation policy — re-exported under the site's own name. */
 export const isPublicCoveragePlatform = isPublicCoverageHost;
 
-export const publicCoveragePlatforms: Platform[] = platforms.filter(
-  isPublicCoveragePlatform,
-);
+export { publicCoveragePlatforms };
 
 export const publicCoverageCount = publicCoveragePlatforms.length;
 
@@ -42,15 +34,7 @@ export const publicCapabilityProfiles = adapterCapabilityProfiles.filter((p) =>
   publicCoverageIds.has(p.id),
 );
 
-export const publicCoverageSurfaceCounts: {
-  key: GeneratedSurfaceKey;
-  label: string;
-  count: number;
-}[] = generatedSurfaceKeys.map((key) => ({
-  key,
-  label: generatedSurfaceLabels[key],
-  count: publicCapabilityProfiles.filter((p) => p.surfaces[key]).length,
-}));
+export const publicCoverageSurfaceCounts = surfaceCounts(publicCoveragePlatforms);
 
 export const publicVerificationRows = hostVerificationResults.filter((row) =>
   publicCoverageIds.has(row.host),
@@ -66,6 +50,6 @@ export const publicVerificationCounts: {
   label: verificationLevelLabels[key],
   description: verificationLevelDescriptions[key],
   count: publicVerificationRows.filter(
-    (row) => verificationLevelForResult(row.result) === key,
+    (row) => featuredHostIds.has(row.host) && verificationLevelForResult(row.result) === key,
   ).length,
 })).filter((level) => level.count > 0);

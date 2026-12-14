@@ -20,6 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { featuredHostIds, featuredPlatforms, homepagePlatforms, homepageHighlights, additionalPlatforms, surfaceCounts } from "../../site/src/featured-hosts.js";
 import { BaseAdapter } from "../../src/adapters/base.js";
 import { ADAPTER_REGISTRY } from "../../src/adapters/registry.js";
 import { DRIVABLE_MARKETPLACE_PLATFORMS } from "../../src/core/marketplace-drivers/registry.js";
@@ -105,6 +106,12 @@ const sourceReviewedHostIds = [
   "open-interpreter",
   "junie",
   "mistral-vibe",
+  "auggie",
+  "qoder-cli",
+  "lm-studio",
+  "android-studio",
+  "visual-studio-copilot",
+  "claude-desktop",
   "mux",
   "zed",
   "kiro",
@@ -151,6 +158,12 @@ const manualArchitectureHostIds = [
   "open-interpreter",
   "junie",
   "mistral-vibe",
+  "auggie",
+  "qoder-cli",
+  "lm-studio",
+  "android-studio",
+  "visual-studio-copilot",
+  "claude-desktop",
   "mux",
   "zed",
   "kiro",
@@ -931,24 +944,20 @@ describe("platform/paradigm drift guard (registry is the source of truth)", () =
       "site/src/components/sections/Audiences.tsx",
       "site/src/components/sections/Efficiency.tsx",
     ];
-    const nav = readFileSync("site/src/components/sections/Nav.tsx", "utf8");
+    const nav = readFileSync("site/src/components/sections/Nav.tsx", "utf8") +
+      readFileSync("site/src/components/sections/navigation.ts", "utf8");
     const landing = readFileSync("site/src/components/Landing.tsx", "utf8");
     const docs = readFileSync("site/src/components/docs/DocsContent.tsx", "utf8");
 
-    // The landing head and the og.png subtitle QUOTE the registry count now —
-    // numbers are the evidence a search index ranks on — so the old
-    // "de-number, route to the coverage matrix" guard is inverted: the count
-    // must equal the registry and the vague phrase must be gone. The full
-    // string-by-string check lives in tests/docs/site-meta-drift.test.ts.
+    // Search snippets and social previews use the same featured list as the landing page.
     for (const text of [indexHtml, prerender]) {
-      expect(text).toContain(`${ADAPTER_REGISTRY.length} agent hosts`);
+      expect(text).toContain(`${featuredHostIds.size} featured hosts`);
       expect(text).not.toContain("current AI-agent coverage matrix");
     }
     for (const file of publicSectionFiles) {
       const text = readFileSync(file, "utf8");
-      expect(text, `${file} must use the public coverage count`).toContain(
-        "publicCoverageCount",
-      );
+      const count = file.endsWith("/Efficiency.tsx") ? "publicCoverageCount" : "featuredPlatforms.length";
+      expect(text, `${file} must use the appropriate host count`).toContain(count);
       expect(text, `${file} must not expose the full internal registry count`).not.toContain(
         "platformCount",
       );
@@ -1276,6 +1285,45 @@ describe("platform/paradigm drift guard (registry is the source of truth)", () =
         `ARCHITECTURE.md paradigm taxonomy quotes a stale \`${paradigm}\` count`,
       ).toContain(`**\`${paradigm}\`** (${truth[paradigm]!.length})`);
     }
+  });
+
+  it("keeps homepage emphasis separate from adapter availability", () => {
+    const ids = homepagePlatforms.map(p => p.id);
+    expect([...homepageHighlights]).toEqual(["jetbrains-copilot", "kiro"]);
+    for (const id of homepageHighlights) expect(ids).toContain(id);
+    expect(featuredHostIds.has("kilo")).toBe(true);
+    expect(ids).not.toContain("kilo");
+    expect(homepagePlatforms.find(p => p.id === "windsurf")?.name).toBe("Devin Desktop (formerly Windsurf)");
+  });
+
+  it("features 29 public hosts and summarizes every remaining adapter exactly once", () => {
+    expect(featuredHostIds.size).toBe(29);
+    for (const id of [
+      "omp", "warp", "qwen-code", "grok-build", "auggie", "qoder-cli",
+      "lm-studio", "android-studio", "visual-studio-copilot", "claude-desktop",
+    ]) {
+      expect(featuredHostIds.has(id)).toBe(true);
+    }
+    expect(featuredHostIds.has("grok-cli")).toBe(false);
+    expect(featuredPlatforms).toHaveLength(featuredHostIds.size);
+    const ids = [...featuredPlatforms, ...additionalPlatforms].map(p => p.id);
+    expect(ids.sort()).toEqual(landingPlatforms.filter(isPublicCoverageHost).map(p => p.id).sort());
+    const summary = surfaceCounts(additionalPlatforms);
+    for (const { key, count } of summary) {
+      const supporting = adapterCapabilityProfiles.filter(p =>
+        additionalPlatforms.some(host => host.id === p.id) && p.surfaces[key]);
+      expect(count).toBe(supporting.length);
+    }
+    const section = readFileSync("README.md", "utf8").split(`### ${featuredHostIds.size} featured hosts`)[1]!.split("**Who it is for.**")[0]!;
+    for (const host of featuredPlatforms) expect(section).toContain(host.name);
+    expect(section).toContain(`**${additionalPlatforms.length} additional hosts**`);
+    const counts = Object.fromEntries(summary.map(s => [s.key, s.count]));
+    expect(counts.mcp).toBe(additionalPlatforms.length);
+    expect(counts.statusline).toBe(0);
+    expect(counts.skills).toBe(counts.hooks);
+    expect(section.replace(/\s+/g, " ")).toContain(
+      `Memory is available on ${counts.memory}, hooks and skills on ${counts.hooks} each, subagents on ${counts.subagents}, commands on ${counts.commands} and actions on ${counts.actions}.`,
+    );
   });
 
   it("every non-archived host is public, and archived hosts never are", () => {

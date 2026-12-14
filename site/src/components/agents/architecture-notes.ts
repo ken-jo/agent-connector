@@ -3074,6 +3074,277 @@ export const architectureNotes: Record<string, AgentArchitectureNote> = {
       "Windows support exists but UNIX is the officially targeted environment.",
     ],
   },
+  "auggie": {
+    status: "researched",
+    sequence: 43,
+    checkedAt: "2026-12-14",
+    summary:
+      "Auggie connects a coding session to MCP tools through Augment settings. Choose user scope for personal integrations or project scope to share a server definition with a team.",
+    sources: [
+      { label: "Augment MCP configuration", url: "https://docs.augmentcode.com/cli/integrations" },
+      { label: "Auggie hooks", url: "https://docs.augmentcode.com/cli/hooks" },
+      { label: "Augment rules", url: "https://docs.augmentcode.com/cli/rules" },
+      { label: "Augment skills", url: "https://docs.augmentcode.com/cli/skills" },
+      { label: "Augment subagents", url: "https://docs.augmentcode.com/cli/subagents" },
+    ],
+    sections: [
+      {
+        title: "Runtime boundary",
+        body:
+          "The auggie adapter targets the terminal client. Auggie loads its own configuration when a session starts and controls the tools available to that session.",
+      },
+      {
+        title: "Configuration scope",
+        body:
+          "The user file is ~/.augment/settings.json. A project install writes .augment/settings.json under the chosen project and leaves .augment/settings.local.json alone.",
+      },
+      {
+        title: "MCP registration",
+        body:
+          "A local server uses command and args. For remote connections the entry carries a transport type of http or sse, a URL and any supplied headers.",
+      },
+      {
+        title: "Hook bridge",
+        body:
+          "Auggie invokes commands through settings.json hooks. The adapter maps UserPromptSubmit to PromptSubmit and supports argument changes before tool execution.",
+      },
+      {
+        title: "Commands, skills and rules",
+        body:
+          "The .augment directory holds Markdown commands in commands/, skills in skills/ and subagents in agents/. The rules/agent-connector.md file carries standing instructions.",
+      },
+      {
+        title: "Checking the installation",
+        body:
+          "Use auggie mcp list to check the registration. If an entry differs in a particular workspace, inspect its local settings and any session-specific overrides.",
+      },
+    ],
+  },
+  "qoder-cli": {
+    status: "researched",
+    sequence: 44,
+    checkedAt: "2026-12-14",
+    summary:
+      "Qoder CLI reads a stack of configuration files. The connector writes the Qoder-specific server map, while the CLI decides which definitions take precedence and when users must approve them.",
+    sources: [
+      { label: "Qoder MCP reference", url: "https://docs.qoder.com/cli/mcp-reference" },
+      { label: "Qoder hooks", url: "https://docs.qoder.com/cli/hooks" },
+      { label: "Qoder CLI settings", url: "https://docs.qoder.com/cli/settings" },
+      { label: "Qoder subagents", url: "https://docs.qoder.com/cli/subagent" },
+      { label: "Qoder commands", url: "https://docs.qoder.com/cli/commands" },
+    ],
+    sections: [
+      {
+        title: "Runtime boundary",
+        body:
+          "The Qoder CLI manages conversations and tool permissions in the terminal. A connector contributes one named server to the set of tools that Qoder can discover.",
+      },
+      {
+        title: "Configuration scope",
+        body:
+          "Personal registrations go in ~/.qoder/settings.json. A workspace registration goes in .qoder/settings.json, leaving the shared project .mcp.json available for other clients.",
+      },
+      {
+        title: "MCP registration",
+        body:
+          "The adapter supports local stdio processes and typed HTTP or SSE endpoints. Qoder also describes a socket configuration that requires a different server structure.",
+      },
+      {
+        title: "Hook bridge",
+        body:
+          "Qoder passes event JSON to a command for all 13 canonical events. Hook responses can update tool arguments, change tool output and provide session context.",
+      },
+      {
+        title: "Content and status line",
+        body:
+          "Qoder reads commands, skills and agents under .qoder and instructions from AGENTS.md. The statusLine entry in settings.json invokes a separate command to render the terminal display.",
+      },
+      {
+        title: "Checking the installation",
+        body:
+          "Check the Qoder MCP list from the project directory. If a project server is awaiting approval, review it in Qoder before testing a tool call.",
+      },
+    ],
+  },
+  "lm-studio": {
+    status: "researched",
+    sequence: 45,
+    checkedAt: "2026-12-14",
+    summary:
+      "LM Studio combines local model inference with tools from MCP servers. The desktop app reads its server list from a user configuration file and lets the user choose which tools a chat can access.",
+    sources: [
+      { label: "Use MCP servers in LM Studio", url: "https://lmstudio.ai/docs/app/mcp" },
+      { label: "LM Studio MCP release notes", url: "https://lmstudio.ai/blog/lmstudio-v0.3.17" },
+      { label: "Bionic skills", url: "https://lmstudio.ai/docs/bionic/agent/skills" },
+    ],
+    sections: [
+      {
+        title: "Runtime boundary",
+        body:
+          "LM Studio hosts the chat session and selects the model. Registering an MCP tool leaves the downloaded models, model loading options and local inference API settings unchanged.",
+      },
+      {
+        title: "Configuration scope",
+        body:
+          "User scope writes the mcpServers map in ~/.lmstudio/mcp.json. If the file is absent, the adapter uses an existing ~/.cache/lm-studio/mcp.json to preserve older configurations.",
+      },
+      {
+        title: "MCP registration",
+        body:
+          "The app can launch a local stdio process or connect to an HTTP endpoint. Choose a local command that the desktop process can find in its environment.",
+      },
+      {
+        title: "Hook bridge",
+        body:
+          "The adapter adds no chat lifecycle handlers. LM Studio manages confirmation prompts and the set of tools the selected model can use in a conversation.",
+      },
+      {
+        title: "Importing a Bionic skill",
+        body:
+          "At user scope the connector exports one folder per skill. Open Settings → Skills in Bionic and add the exported SKILL.md file to make that skill available. Remove imported copies in Bionic when uninstalling.",
+      },
+      {
+        title: "Checking the installation",
+        body:
+          "Open the Program tab and choose the option to edit mcp.json. Check the connector ID there, then enable its tools in a chat to validate the model interaction.",
+      },
+    ],
+  },
+  "android-studio": {
+    status: "researched",
+    sequence: 46,
+    checkedAt: "2026-12-14",
+    summary:
+      "Gemini in Android Studio connects to remote MCP tools from an existing IDE profile. The connector selects a versioned configuration directory and writes the endpoint in the format expected by the IDE.",
+    sources: [
+      { label: "Add an MCP server", url: "https://developer.android.com/studio/gemini/add-mcp-server" },
+      { label: "Android Studio configuration directories", url: "https://developer.android.com/studio/troubleshoot#directories" },
+      { label: "Android Studio skills", url: "https://developer.android.com/studio/gemini/skills" },
+      { label: "Android Studio agent instructions", url: "https://developer.android.com/studio/gemini/agent-files" },
+    ],
+    sections: [
+      {
+        title: "Runtime boundary",
+        body:
+          "The integration targets Gemini inside Android Studio. The IDE manages connections, authentication prompts and which remote tools are available to the developer.",
+      },
+      {
+        title: "Configuration scope",
+        body:
+          "Open Android Studio Otter 3 or later once to create its settings directory. The adapter considers profiles from the 2025.2 family onward and prefers the newest stable profile over previews.",
+      },
+      {
+        title: "MCP registration",
+        body:
+          "Use user scope with a remote server. Each mcpServers entry in mcp.json stores a Streamable HTTP address in httpUrl or an SSE address in url. Local stdio commands are skipped.",
+      },
+      {
+        title: "Hook bridge",
+        body:
+          "Android Studio controls when the agent uses a tool or skill. The adapter installs remote server definitions and content without registering lifecycle commands.",
+      },
+      {
+        title: "Instructions and skills",
+        body:
+          "Gemini reads project instructions from AGENTS.md. In Android Studio Quail 1 and later, install skills under .android-studio/skills in the project root or home directory.",
+      },
+      {
+        title: "Checking the installation",
+        body:
+          "In Android Studio, open Settings, then Tools, AI and MCP Servers. Check the endpoint and complete any sign-in the server needs before trying a tool in Agent Mode.",
+      },
+    ],
+  },
+  "visual-studio-copilot": {
+    status: "researched",
+    sequence: 47,
+    checkedAt: "2026-12-14",
+    summary:
+      "GitHub Copilot in Visual Studio for Windows discovers MCP servers at user and solution scope. The adapter uses a Visual Studio solution file to keep project changes separate from VS Code and Cursor.",
+    sources: [
+      { label: "Visual Studio MCP servers", url: "https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers" },
+      { label: "Visual Studio Copilot setup", url: "https://learn.microsoft.com/en-us/visualstudio/ide/visual-studio-github-copilot-get-started" },
+      { label: "Visual Studio agent skills", url: "https://learn.microsoft.com/en-us/visualstudio/ide/copilot-agent-skills" },
+      { label: "Visual Studio custom agents", url: "https://learn.microsoft.com/en-us/visualstudio/ide/copilot-specialized-agents" },
+    ],
+    sections: [
+      {
+        title: "Runtime boundary",
+        body:
+          "Select visual-studio-copilot for the Windows IDE. Visual Studio owns the Copilot chat session, the solution context and any permission requests when tools run.",
+      },
+      {
+        title: "Configuration scope",
+        body:
+          "User scope targets %USERPROFILE%/.mcp.json. Pass the solution directory as the project root to place the server in .vs/mcp.json for the current solution.",
+      },
+      {
+        title: "MCP registration",
+        body:
+          "The adapter adds a typed entry to the servers object. Local stdio entries specify a command and arguments, while HTTP and SSE entries specify the endpoint URL.",
+      },
+      {
+        title: "Hook bridge",
+        body:
+          "Copilot controls the permission prompts for tool execution in Visual Studio. The adapter provides content and MCP registration without installing lifecycle handlers.",
+      },
+      {
+        title: "Prompts, agents and instructions",
+        body:
+          "The project .github folder holds prompts, skills, agents and copilot-instructions.md. Personal skills and agents live under ~/.copilot, with personal instructions in ~/copilot-instructions.md.",
+      },
+      {
+        title: "Checking the installation",
+        body:
+          "Inspect the MCP server list in Visual Studio. If the global file belongs to another client using mcpServers, choose project scope to keep the two formats separate.",
+      },
+    ],
+  },
+  "claude-desktop": {
+    status: "researched",
+    sequence: 48,
+    checkedAt: "2026-12-14",
+    summary:
+      "Claude Desktop can start an MCP process alongside the desktop chat application. Direct registration writes a user configuration entry, while publishers can separately distribute a packaged desktop extension.",
+    sources: [
+      { label: "MCP SDK desktop configuration", url: "https://py.sdk.modelcontextprotocol.io/get-started/real-host/" },
+      { label: "Local MCP servers on Claude Desktop", url: "https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop" },
+      { label: "Claude skills", url: "https://support.claude.com/en/articles/12512180-use-skills-in-claude" },
+      { label: "Desktop platforms", url: "https://claude.com/download" },
+    ],
+    sections: [
+      {
+        title: "Runtime boundary",
+        body:
+          "The claude-desktop target configures the desktop chat app. Choose claude-code separately when a connector also needs the terminal client and its coding tools.",
+      },
+      {
+        title: "Configuration scope",
+        body:
+          "The user file is claude_desktop_config.json inside the Claude folder in Application Support on macOS or %APPDATA% on Windows. On Windows, existing Claude packaged-app profiles take precedence over %APPDATA%. On Linux the adapter uses the Claude folder in the XDG configuration directory.",
+      },
+      {
+        title: "MCP registration",
+        body:
+          "The adapter adds a local stdio command under mcpServers using the connector ID as the key. A desktop app may need an absolute executable path to find a program installed by a shell.",
+      },
+      {
+        title: "Hook bridge",
+        body:
+          "The adapter leaves Claude Code hooks and project settings alone. Claude Desktop manages tool access through its own interface when the user starts a conversation.",
+      },
+      {
+        title: "Importing a skill ZIP",
+        body:
+          "User scope exports a ZIP file for each skill. In Claude, go to Plugins → Add → Upload plugin and select the file. Older interfaces offer the upload option under Customize → Skills. Remove uploaded skills separately in Claude when uninstalling.",
+      },
+      {
+        title: "Checking the installation",
+        body:
+          "Quit Claude Desktop completely and reopen it after updating the configuration. Confirm that the local server appears in the app before checking a tool call in a new conversation.",
+      },
+    ],
+  },
 };
 
 function platformSequence(platform: Platform) {

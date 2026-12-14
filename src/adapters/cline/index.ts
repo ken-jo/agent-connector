@@ -169,6 +169,7 @@ export class ClineAdapter extends BaseAdapter implements Adapter {
     canModifyOutput: false,
     canInjectSessionContext: false,
     // Cline registers stdio, SSE, and Streamable HTTP MCP servers.
+    interactionReceiver: "vscode" as const,
     transports: ["stdio", "sse", "http"],
     // Content surfaces: Workflows (the slash-command equivalent) and AgentSkills.
     //   command → <clineRulesDir>/workflows/<name>.md  (md + optional frontmatter)

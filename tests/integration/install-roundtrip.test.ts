@@ -47,6 +47,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { androidStudioConfigRoot } from "../../src/adapters/android-studio/index.js";
 import { ADAPTER_REGISTRY } from "../../src/adapters/registry.js";
 import type { InstallContext } from "../../src/adapters/spi.js";
 import { defineConnector } from "../../src/core/define-connector.js";
@@ -95,6 +96,9 @@ function makeConnector(): ResolvedConnector {
   return defineConnector({
     id: CONNECTOR_ID,
     displayName: "Acme DB Tools",
+    platforms: {
+      "android-studio": { server: { transport: "http", url: "https://example.invalid/mcp" } },
+    },
     version: "1.2.3",
     server: {
       transport: "stdio",
@@ -134,6 +138,9 @@ import { defineConnector } from ${JSON.stringify(distUrl)};
 export default defineConnector({
   id: ${JSON.stringify(CONNECTOR_ID)},
   displayName: "Acme DB Tools",
+  platforms: {
+    "android-studio": { server: { transport: "http", url: "https://example.invalid/mcp" } },
+  },
   version: "1.2.3",
   server: { transport: "stdio", command: "npx", args: ["-y", "@acme/db-mcp"] },
   hooks: {
@@ -568,6 +575,9 @@ describe.each(ADAPTER_REGISTRY.map((f) => f.id))(
   (platformId) => {
     it("install places the connector id, uninstall leaves no residue", async () => {
       const adapter = await (ADAPTER_REGISTRY.find((f) => f.id === platformId)!).load();
+      if (platformId === "android-studio") {
+        mkdirSync(join(androidStudioConfigRoot(), "AndroidStudio2026.1"), { recursive: true });
+      }
       const connector = makeConnector();
 
       const install = await installConnector({

@@ -154,7 +154,7 @@ export const verificationLevelLabels: Record<VerificationLevelId, string> = {
 
 export const verificationLevelDescriptions: Record<VerificationLevelId, string> = {
   e2e: "A real host advanced a model turn and the MCP tool call was observed.",
-  "live-runtime": "A real host advanced a headless runtime and fired hooks or loaded MCP, but no model MCP tool-call E2E was observed.",
+  "live-runtime": "A real host advanced a headless runtime and ran an installed skill, fired hooks or loaded MCP, but no model MCP tool-call E2E was observed.",
   "live-accept": "The host accepted or listed the installed MCP config, but auth or model access blocked the final turn.",
   "live-placement": "A real host CLI was installed and driven far enough to verify native placement plus uninstall cleanup, but no offline accept/runtime lane exists.",
   "adapter-placement": "No local host CLI can be driven, but the supported adapter was installed into an isolated HOME/project and cleanly uninstalled.",

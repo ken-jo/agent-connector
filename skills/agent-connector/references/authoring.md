@@ -158,6 +158,29 @@ server: {
 }
 ```
 
+A connector that ships a local command and also operates a hosted endpoint
+can choose the transport per host. For example, Claude Desktop uses stdio for
+direct registration, while Android Studio requires a remote URL.
+
+```ts
+server: { transport: "stdio", command: "local-tools", args: ["mcp", "serve"] },
+platforms: {
+  "android-studio": {
+    server: { transport: "http", url: "https://mcp.example.com/mcp" },
+  },
+},
+```
+
+Use a real endpoint only when the product offers one. Both targets use user scope
+for MCP registration. Android Studio can also receive project guidance through
+`memory` independently of MCP registration. Section 6 of `llms-full.txt` lists
+each adapter's ID and configuration path.
+
+Desktop skill exports require a separate import in the application. Report
+the exported file path and the import step for LM Studio Bionic (`SKILL.md`)
+or Claude Desktop (ZIP). A successful file export confirms only that the
+artifact is ready for import.
+
 For optional surfaces, describe only the product behavior the MCP actually
 provides. Do not add database write-confirmation hooks unless the server
 actually mutates data.

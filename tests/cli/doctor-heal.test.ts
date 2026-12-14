@@ -459,8 +459,7 @@ describe("doctor --heal: no installed connector (placeholder)", () => {
     // CRITICAL: no registry record may be fabricated for a connector the user
     // never installed.
     expect(existsSync(recordPath)).toBe(false);
-    // The placeholder's serverless "config present" finding is non-fixable, so
-    // it is deferred (or simply not healed) — never synced. Exit 0 (warn only).
+    // A serverless placeholder has no MCP config to heal.
     expect(code).toBe(0);
     expect(cap.text()).not.toContain("healed (");
   });

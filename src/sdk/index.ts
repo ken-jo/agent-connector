@@ -30,6 +30,8 @@ export {
 export {
   SURFACE_PREDICATES,
   capabilitiesOf,
+  privateInputSupport,
+  interactionSupport,
   hostsSupporting,
   surfaceSupport,
 } from "./introspect.js";
@@ -138,3 +140,14 @@ export type {
   HookParadigm,
   InstallScope,
 } from "../core/types.js";
+
+export { capturePrivateInput, terminalPrompt, ompPrompt, vscodePrompt } from "./private-input.js";
+export type { PrivateInputRequest, PrivateInputStatus, MaskedPrompt } from "./private-input.js";
+export { listenForPrivateInput, requestPrivateInput } from "./input-channel.js";
+
+export { createInteractions, mcpInteractions } from "./interactions.js";
+export type {
+  InteractionKind, InteractionOptions, InteractionDriver, InteractionResult, FormClient,
+} from "./interactions.js";
+export { listenForInteractions, requestInteraction } from "./interaction-bridge.js";
+export { hostInteractions } from "./host-interactions.js";

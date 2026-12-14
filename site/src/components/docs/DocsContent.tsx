@@ -170,7 +170,7 @@ Target host adapter decides the hook paradigm
         |
         +-- ts-plugin: generated plugin module imports/dispatches handlers
         |
-        +-- mcp-only: no host hook layer, so hooks skip with a warning
+        +-- mcp-only: the adapter skips hook dispatch
         |
         v
 Handler returns context / allow / block / warn where supported`;
@@ -805,6 +805,12 @@ const hookCrossValidationRows = [
 ];
 
 const statuslineCrossValidationRows = [
+  {
+    host: "Qoder CLI",
+    adapter: "supportsStatusline + .qoder/settings.json statusLine command",
+    evidence: "Qoder settings reference + tests/adapters/qoder-cli.test.ts",
+    url: "https://docs.qoder.com/cli/settings-reference",
+  },
   {
     host: "Claude Code",
     adapter: "supportsStatusline + settings.json statusLine command",
@@ -1592,7 +1598,7 @@ export function PublishMcpServerGuide() {
       <Lead>
         You have an MCP server. This page is the publisher side of distribution:
         how to ship it so that a developer who wants it in Claude Code, Codex,
-        Cursor, GitHub Copilot, Gemini CLI, Windsurf, Zed or any of the other{" "}
+        Cursor, GitHub Copilot, Gemini CLI, Devin Desktop, Zed or any of the other{" "}
         {platformCount} supported agent hosts runs one command, and how
         agent-connector renders each host&apos;s native config, hooks, skills
         and plugin bundle from a single declaration.
@@ -1812,7 +1818,7 @@ export function UcpMcpServerGuide() {
           <tr>
             <Td>At least one agent host installed</Td>
             <Td className="text-muted-foreground">
-              Claude Code, Codex, Cursor, Gemini CLI, Windsurf, Zed or any other host with an adapter; <C>detect</C> lists what it finds.
+              Claude Code, Codex, Cursor, Gemini CLI, Devin Desktop, Zed or any other host with an adapter; <C>detect</C> lists what it finds.
             </Td>
           </tr>
           <tr>
@@ -1868,7 +1874,7 @@ export function UcpMcpServerGuide() {
       </P>
       <CodeBlock code={S.ucpDryRunOutputSnippet} language="bash" filename="terminal" />
       <P>
-        Read the report, not just the summary. Windsurf and Zed have no hook
+        Read the report, not just the summary. Devin Desktop and Zed have no hook
         surface, so they receive the MCP server only. The telemetry line says
         per-tool token telemetry is not captured, because agent-connector measures
         tokens by wrapping a stdio server and cannot sit in front of a hosted
@@ -3048,9 +3054,7 @@ export function HostHooksGuide() {
               <Code>mcp-only</Code>
             </Td>
             <Td className="text-muted-foreground">
-              The host can register MCP servers but exposes no hook layer to
-              agent-connector. Declared hooks are skipped with a warning instead
-              of pretending to run.
+              The adapter skips declared hooks. Other features vary by host.
             </Td>
             <Td className="text-muted-foreground">
               {mcpOnlyPlatforms.map((p) => p.name).join(", ")}
@@ -4449,9 +4453,9 @@ export function HooksSection() {
         <strong>not modeled</strong> in v1 — JSON-on-exit-0 decision control
         covers Claude Code&apos;s events. Declaring one of the 13 normalized
         event names here is a <C>ConnectorConfigError</C> (use <C>hooks</C> for
-        those). 16 adapters set <C>supportsNativeHooks</C> today (claude-code,
+        those). 17 adapters set <C>supportsNativeHooks</C> today (claude-code,
         codebuddy, opencode, cursor, gemini-cli, qwen-code, amp, kimi, omp, hermes,
-        jetbrains-copilot, copilot-cli, continue, nemoclaw, openclaw, grok-cli); adapters
+        jetbrains-copilot, copilot-cli, continue, nemoclaw, openclaw, grok-cli, qoder-cli); adapters
         that leave it unset skip-warn, never silently. An event is promoted into the
         normalized union once ≥3 hosts ship a native analog —{" "}
         <C>TaskCreated</C> / <C>TaskCompleted</C> are the first candidates.
@@ -4494,9 +4498,8 @@ export function SurfacesSection() {
       <H3 id="statusline">Status line</H3>
       <P>
         A singular <C>statusline</C> — a HUD <C>render(ctx)</C> handler with
-        top-level/per-host options; claude-code and antigravity-cli (top-level
-        statusLine) and qwen-code (nested ui.statusLine in settings.json) today,
-        other hosts skip-warn.
+        top-level and per-host options. Supported hosts include{" "}
+        {statuslineHostNames.join(", ")}.
       </P>
 
       <H3 id="actions">Actions</H3>
@@ -4723,39 +4726,25 @@ export function UserOverview() {
     <DocSection
       id="overview"
       eyebrow="Agent user · start here"
-      title="See your agent-host usage"
+      title="Manage your agents"
     >
       <Lead>
-        For the <strong>agent user</strong> who has <strong>not</strong>{" "}
-        authored a connector. With zero setup — no <C>defineConnector</C>, no
-        config file, no install — <C>agent-connector usage</C> scans each agent
-        CLI&apos;s own native session logs/DBs and shows token usage aggregated
-        by agent host, model, project, session, or day.
+        Inspect your local tools, manage access to API keys or check token usage.
+        You can do all three without writing a connector.
       </Lead>
-
       <P>
-        This track is three pages:{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user/overview">
-          Overview &amp; quick start
-        </Link>{" "}
-        (this page — run it in one command),{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user/usage">
-          Reports &amp; leaderboards
-        </Link>{" "}
-        (every <C>usage</C> flag, grouping, and export), and{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user/coverage-confidence">
-          Coverage &amp; confidence
-        </Link>{" "}
-        (which hosts are exact vs estimated, and the requires-sync rows).
+        Open <Link className="underline" to="/docs/user/manager">Harness Manager</Link>{" "}
+        to compare MCP registrations, skills and hooks across hosts. Use{" "}
+        <Link className="underline" to="/docs/user/vault">Agent Vault</Link>{" "}
+        for local key entry and one-time search approvals. Both guides cover npm and source builds.
       </P>
-
-      <Callout title="This is the connector-free track" tone="note">
-        Everything here works straight from <C>npx @ken-jo/agent-connector</C>{" "}
-        with no setup. <C>usage</C> reads your local agent-host logs{" "}
-        <strong>read-only</strong> and never writes any host config, never runs{" "}
-        <C>install</C>, and never needs a connector. Counts only — never your
-        prompts or results.
-      </Callout>
+      <P>
+        For token totals, start with the command below. See{" "}
+        <Link className="underline" to="/docs/user/usage">Reports &amp; leaderboards</Link>{" "}
+        for grouping and export options, or{" "}
+        <Link className="underline" to="/docs/user/coverage-confidence">Coverage &amp; confidence</Link>{" "}
+        for supported logs, estimates and cache requirements.
+      </P>
 
       {/* The qs-user anchor id is load-bearing: the legacy
           /docs/quick-start#qs-user deep link redirects here and scrolls to it. */}
@@ -4774,6 +4763,194 @@ export function UserOverview() {
         </Link>{" "}
         for why, and which track gives you per-tool numbers.
       </Callout>
+    </DocSection>
+  );
+}
+
+function LocalSetup({ page }: { page: "manager" | "vault" }) {
+  return (
+    <>
+      <H3 id={page + "-npm"}>Start with npm</H3>
+      <CodeBlock language="bash" filename="terminal"
+        code={`npx @ken-jo/agent-connector@latest ${page}`} />
+      <P>Keep the terminal open while using the app. Stop it with Ctrl+C.</P>
+      <H3 id={page + "-build"}>Start from a local build</H3>
+      <P>
+        Use a checkout of the{" "}
+        <a className="underline" href="https://github.com/ken-jo/agent-connector">agent-connector repository</a>{" "}
+        that contains these commands. Run the build once from the repository root.
+        Keep the terminal open while you use the local browser tab.
+      </P>
+      <CodeBlock language="bash" filename="terminal"
+        code={`npm ci
+npm run build
+node dist/cli.js ${page}`} />
+      <P>
+        Pass <C>--no-open</C> to print a private link for a browser on this
+        computer. Keep it out of chat and shared logs. Press Ctrl+C to stop
+        the local server.
+      </P>
+    </>
+  );
+}
+
+function LocalStdio({ page }: { page: "manager" | "vault" }) {
+  return (
+    <>
+      <H3 id={page + "-stdio"}>Connect a host over stdio</H3>
+      <P>
+        Choose one method per host. From your built checkout, you can install
+        the bundled connector into Cursor at user scope. Restart Cursor after
+        installation. Keep the checkout in place while using the connector.
+      </P>
+      <CodeBlock language="bash" filename="terminal"
+        code={`node dist/cli.js install --connector ./connectors/agent-${page}.mjs --targets cursor --scope user`} />
+      <P>
+        To remove that registration, run{" "}
+        <C>{`node dist/cli.js uninstall --connector-id agent-${page} --targets cursor --scope user`}</C>.
+      </P>
+      <P>
+        For manual setup on hosts using <C>mcpServers</C>, merge this entry into the existing
+        settings. Replace the script path with your absolute build path. Use
+        the full path to Node if your host cannot find it. Other hosts use
+        the same command and arguments in their own settings format.
+      </P>
+      <CodeBlock language="json" filename="host MCP settings"
+        code={JSON.stringify({mcpServers: {
+          ["agent-" + page]: { command: "node", args: ["/absolute/path/to/agent-connector/dist/cli.js", page + "-mcp"] },
+        }}, null, 2)} />
+      <P>
+        Restart the host to load the tools. To disconnect, remove only this
+        entry and restart the host again.
+      </P>
+    </>
+  );
+}
+
+export function ManagerGuide() {
+  return (
+    <DocSection id="manager" eyebrow="Agent user" title="Harness Manager">
+      <Lead>
+        Find which hosts have a tool configured, compare registrations and
+        see what needs your attention. The dashboard runs on your computer.
+      </Lead>
+      <LocalSetup page="manager" />
+      <H3 id="manager-inventory">Compare configurations</H3>
+      <P>
+        In <strong>Settings</strong>, exclude any hosts you want to skip.
+        The default scope is your OS user. To add a project, select its
+        directory or start Manager with <C>--project /absolute/path/to/project</C>.
+        These filters apply to the current dashboard session.
+      </P>
+      <P>
+        Choose <strong>Scan this computer</strong>, then open <strong>Agents</strong>{" "}
+        to inspect one host. In <strong>MCP Servers</strong>, compare the same
+        name across hosts within the same scope. Inspect <strong>Skills</strong>{" "}
+        and <strong>Hooks</strong> for registrations. An exported skill can
+        still require manual import.
+      </P>
+      <P>
+        <strong>Health</strong> explains settings that need review. The scan
+        does not start servers or repair files. Verify a tool call in the host
+        to confirm it works. After making changes, refresh the dashboard.
+      </P>
+      <H3 id="manager-settings">Change a server setting</H3>
+      <P>
+        In <strong>MCP Servers</strong>, choose <strong>Enable</strong> or <strong>Disable</strong>.
+        Review the host, scope and file before applying the change. Reload the host afterward.
+        Supported entries include Codex, Cline, Kiro, Kilo Code, OpenCode and Goose.
+        Other entries are view only. Manager MCP cannot edit files.
+      </P>
+      <H3 id="manager-usage">Understand usage</H3>
+      <P>
+        Open <strong>Usage</strong> or <strong>Leaderboard</strong> to choose a
+        host and reporting period. The project directory scopes inventory only.
+        Usage includes available logs across projects. Project and session
+        names are pseudonyms. Review source status, confidence and cost coverage
+        before comparing totals. See{" "}
+        <Link className="underline" to="/docs/user/coverage-confidence">Coverage &amp; confidence</Link>.
+      </P>
+      <LocalStdio page="manager" />
+      <P>
+        Ask your agent which hosts register a tool. <C>manager-mcp</C> exposes{" "}
+        <C>manager_hosts</C>, <C>manager_servers</C>, <C>manager_skills</C>,{" "}
+        <C>manager_hooks</C>, <C>manager_health</C> and <C>manager_usage</C>.
+        Its read-only results include labels and host-level totals visible to
+        your agent. It has no Vault tools. To include one project, append{" "}
+        <C>"--project", "/absolute/path/to/project"</C> to the argument list.
+      </P>
+    </DocSection>
+  );
+}
+
+export function VaultGuide() {
+  return (
+    <DocSection id="vault" eyebrow="Agent user" title="Agent Vault">
+      <Lead>
+        Save a key on this computer. Choose which aliases a running agent can
+        discover, then review the exact query before each Brave Search request.
+      </Lead>
+      <LocalSetup page="vault" />
+      <H3 id="vault-private-entry">Save a key privately</H3>
+      <P>
+        Choose <strong>Add key</strong>, pick a service and give the key a
+        shareable alias. Enter the value only in the masked local field. Keep
+        keys out of chat, MCP arguments and host configuration. Generic entries
+        support storage and alias discovery. Brave Search also supports approved
+        web searches.
+      </P>
+      <P>
+        Vault uses macOS Keychain, Linux Secret Service or Windows Credential
+        Manager. If the native store is unavailable, restore access before
+        saving. A successful save confirms local storage only.
+      </P>
+      <H3 id="vault-details">Manage details and reuse a key</H3>
+      <P>
+        Open <strong>Manage → Edit details</strong> to add a key type, tags, scopes or expiry date.
+        These labels are local. Scopes are descriptive. Vault blocks use starting at midnight UTC on
+        the selected date. Editing details invalidates pending approvals.
+      </P>
+      <P>
+        Saved a key in OMP? In Claude Code or Codex on the same computer, use the same
+        OS account and Vault data directory. Ask the agent to run <C>vault_open</C> and
+        choose <strong>Share alias</strong> in that session. No need to enter the key again.
+        Sharing the alias does not configure model authentication.
+      </P>
+      <LocalStdio page="vault" />
+      <H3 id="vault-terminal">Enter keys in a terminal</H3>
+      <P>
+        Start <C>node dist/cli.js vault tui</C> in a separate local terminal.
+        Keep it open for save requests from local Vault MCP processes running
+        under the same OS user and data directory. Wait for the alias, type
+        the hidden value and press Enter. Ctrl+C cancels a prompt or exits
+        while idle. To save independently, run <C>node dist/cli.js vault add work-api</C>.
+      </P>
+      <H3 id="vault-approvals">Approve a single search</H3>
+      <P>
+        Each <C>vault-mcp</C> process has its own session. Use the browser window
+        it opens for sharing and approvals. The standalone Vault can manage the
+        stored keys independently. Sharing and search approvals need a local desktop browser.
+      </P>
+      <P>
+        Ask the agent to use <C>vault_open</C> and share an alias with this
+        session. <C>vault_search</C> returns shared IDs, aliases and service
+        labels. For a new key, <C>vault_request_save</C> uses the running terminal or opens a private
+        window. For pending requests the agent can check <C>vault_request_status</C>.
+      </P>
+      <P>
+        For a Brave Search key, <C>vault_request_access</C> asks you to review
+        the query in <strong>Approvals</strong>. Deny it or approve one use.
+        A request expires five minutes after creation. <C>vault_run_action</C>{" "}
+        consumes the approval even if the search fails. Brave receives the
+        query and authentication header. The agent receives titles and URLs.
+      </P>
+      <P>
+        Review decisions in <strong>Activity</strong>. In <strong>Keys</strong>,
+        revoke alias visibility, replace a value or delete the local entry.
+        To invalidate a key at its provider, revoke it there too. Vault has no
+        MCP tool for retrieving key values. Other software with control of this
+        OS account remains outside this boundary.
+      </P>
     </DocSection>
   );
 }
@@ -5775,7 +5952,7 @@ export function PlatformsSection() {
       <PlatformTable
         title="mcp-only"
         count={mcpOnlyPlatforms.length}
-        blurb="MCP registration only, no hook layer. Detection surfaces “hooks unavailable here.”"
+        blurb="These adapters skip hooks. See the coverage page for each host’s supported features."
         entries={mcpOnlyPlatforms}
       />
       <PlatformTable
@@ -5932,8 +6109,7 @@ export function Troubleshooting() {
             tests/docs/platform-drift.test.ts) so this prose can't drift —
             Amp is ts-plugin and is correctly absent. */}
         The <strong>{mcpOnlyPlatforms.length} mcp-only hosts</strong> (
-        {mcpOnlyPlatforms.map((p) => p.name).join(", ")}) have no hook layer —
-        only the MCP server is installed. Detection and <C>doctor</C> surface{" "}
+        {mcpOnlyPlatforms.map((p) => p.name).join(", ")}) use adapters that skip hook dispatch. Detection and <C>doctor</C> surface{" "}
         <strong>&quot;hooks unavailable here&quot;</strong> for them; this is
         expected, not an error. Declared hooks are simply skipped (with a
         warning) on those targets. See{" "}
@@ -6471,6 +6647,8 @@ export const sectionRegistry: Record<string, () => React.JSX.Element> = {
   surfaces: SurfacesSection,
   packaging: PackagingGuideSection,
   overview: UserOverview,
+  manager: ManagerGuide,
+  vault: VaultGuide,
   usage: Usage,
   "coverage-confidence": CoverageConfidence,
   "telemetry-overview": TelemetryOverview,

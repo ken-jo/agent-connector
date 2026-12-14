@@ -182,6 +182,7 @@ export class OpenCodeAdapter extends BaseAdapter implements Adapter {
     canModifyOutput: true,
     // injected via experimental.chat.system.transform at session start.
     canInjectSessionContext: true,
+    interactionDriver: "opencode",
     transports: ["stdio", "sse", "http"],
     // Content surfaces: OpenCode authors all three natively under <ocDir>.
     supportsCommands: true,

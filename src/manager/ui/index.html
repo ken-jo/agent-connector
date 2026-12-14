@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <title>Harness Manager</title>
+  <link rel="stylesheet" href="/local.css">
+  <link rel="stylesheet" href="/manager.css">
+  <script src="/local.js" defer></script>
+  <script src="/manager.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside id="sidebar">
+      <a class="brand" href="#overview">
+        <svg aria-hidden="true" class="mark" width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="10" fill="currentColor"/>
+          <path d="M10 13a5 5 0 0 1 10 0v6a5 5 0 0 1-5 5M22 19a5 5 0 0 1-10 0v-6a5 5 0 0 1 5-5" stroke="var(--bg)" stroke-width="2.8" stroke-linecap="round"/>
+        </svg>
+        Harness Manager
+      </a>
+      <button type="button" id="close-menu" aria-label="Close navigation">×</button>
+      <nav aria-label="Workspace"></nav>
+      <div class="local">Local workspace</div>
+    </aside>
+    <header class="top">
+      <button type="button" id="menu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <span class="mobile-name">Harness Manager</span>
+      <div class="cluster sync"><a class="scope" id="scope" href="#settings">This computer</a><small id="time" aria-live="polite"></small></div>
+      <button type="button" id="theme" aria-label="Switch theme">
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+      </button>
+      <button type="button" id="refresh" aria-label="Refresh manager" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg>Refresh
+      </button>
+    </header>
+    <main id="main" tabindex="-1" class="stack">
+      <noscript>Enable JavaScript to open the local manager.</noscript>
+    </main>
+  </div>
+</body>
+</html>

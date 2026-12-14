@@ -110,10 +110,61 @@ export const paradigmBlurb: Record<HookParadigm, string> = {
   "ts-plugin":
     "Host loads a framework-synthesized JS/TS plugin module that bridges its native lifecycle functions to your handler over the same home-bin entrypoint.",
   "mcp-only":
-    "No hook layer at all — only the MCP server is installed; declared hooks are reported unavailable and skip-warn on these hosts.",
+    "These adapters skip lifecycle hooks, including on hosts with native hooks.",
 };
 
+function withoutHooks(platform: string, displayName: string): PlatformHookEntry {
+  return {
+    platform,
+    displayName,
+    paradigm: "mcp-only",
+    hasHooks: false,
+    configPath: "—",
+    capabilities: { canModifyArgs: false, canModifyOutput: false, canInjectSessionContext: false },
+    events: Object.fromEntries(canonicalEvents.map(event => [event, null])) as PlatformHookEntry["events"],
+    notes: `The ${displayName} adapter skips lifecycle hooks. See its coverage card for supported content and MCP surfaces.`,
+  };
+}
+
 export const platforms: PlatformHookEntry[] = [
+  {
+    platform: "auggie",
+    displayName: "Auggie CLI",
+    paradigm: "json-stdio",
+    hasHooks: true,
+    configPath: ".augment/settings.json (user or project, under hooks)",
+    capabilities: { canModifyArgs: true, canModifyOutput: false, canInjectSessionContext: false },
+    events: {
+      SessionStart: "SessionStart",
+      SessionEnd: "SessionEnd",
+      UserPromptSubmit: "PromptSubmit",
+      PreToolUse: "PreToolUse",
+      PostToolUse: "PostToolUse",
+      PreCompact: null,
+      Stop: "Stop",
+      Notification: "Notification",
+      PermissionRequest: null,
+      PostToolUseFailure: null,
+      SubagentStart: null,
+      SubagentStop: null,
+      PostCompact: null,
+    },
+    notes: "Auggie calls the prompt event PromptSubmit. Its tool hooks run synchronously and PreToolUse can change the tool input.",
+  },
+  {
+    platform: "qoder-cli",
+    displayName: "Qoder CLI",
+    paradigm: "json-stdio",
+    hasHooks: true,
+    configPath: ".qoder/settings.json (user or project, under hooks)",
+    capabilities: { canModifyArgs: true, canModifyOutput: true, canInjectSessionContext: true },
+    events: Object.fromEntries(canonicalEvents.map(event => [event, event])) as PlatformHookEntry["events"],
+    notes: "Qoder CLI uses the canonical event names directly. Command hooks share settings.json with MCP server definitions and the status line.",
+  },
+  withoutHooks("lm-studio", "LM Studio"),
+  withoutHooks("android-studio", "Android Studio"),
+  withoutHooks("visual-studio-copilot", "Visual Studio Copilot"),
+  withoutHooks("claude-desktop", "Claude Desktop"),
   {
     platform: "claude-code",
     displayName: "Claude Code",
@@ -1156,7 +1207,7 @@ export const platforms: PlatformHookEntry[] = [
   },
   {
     platform: "windsurf",
-    displayName: "Windsurf",
+    displayName: "Devin Desktop (formerly Windsurf)",
     paradigm: "mcp-only",
     hasHooks: false,
     configPath: "—",
@@ -1181,7 +1232,7 @@ export const platforms: PlatformHookEntry[] = [
       PostCompact: null,
     },
     notes:
-      "Windsurf (Codeium / Cognition's Cascade agent). mcp-only: GUI editor with no user-installable hook/plugin layer; installHooks 'skip' ('hooks unavailable (Windsurf is mcp-only)'); all events null. MCP config is USER/GLOBAL scope ONLY — JSON at ~/.codeium/windsurf/mcp_config.json (the docs document no project/workspace path; a project-scope install returns 'skip'). Root key 'mcpServers' is a Claude-Desktop-style OBJECT map keyed by server name (like cursor) — set-if-absent by connector id, siblings preserved, malformed-non-object skip-warn. stdio entry { command, args?, env? }; remote entry { serverUrl, headers? } (the documented `serverUrl`, NOT `url`; NO type/disabled keys). The .windsurfrules / global-rules memory surface is a not-yet-wired host-gap. All hook capabilities false.",
+      "Devin Desktop (Codeium / Cognition's Cascade agent). mcp-only: GUI editor with no user-installable hook/plugin layer; installHooks 'skip' ('hooks unavailable (Windsurf is mcp-only)'); all events null. MCP config is USER/GLOBAL scope ONLY — JSON at ~/.codeium/windsurf/mcp_config.json (the docs document no project/workspace path; a project-scope install returns 'skip'). Root key 'mcpServers' is a Claude-Desktop-style OBJECT map keyed by server name (like cursor) — set-if-absent by connector id, siblings preserved, malformed-non-object skip-warn. stdio entry { command, args?, env? }; remote entry { serverUrl, headers? } (the documented `serverUrl`, NOT `url`; NO type/disabled keys). The .windsurfrules / global-rules memory surface is a not-yet-wired host-gap. All hook capabilities false.",
   },
   {
     platform: "grok-build",

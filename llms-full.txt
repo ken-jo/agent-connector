@@ -1,5 +1,11 @@
 # agent-connector — Full LLM Reference
 
+Run `npx @ken-jo/agent-connector@latest manager` for Harness Manager inventory,
+MCP settings, diagnostics and usage. Run `npx @ken-jo/agent-connector@latest vault`
+for private key entry and one-time approvals in Agent Vault.
+The stdio commands are `manager-mcp` and
+`vault-mcp`. See docs/LOCAL-MANAGER.md. Public pages use sample data.
+
 > agent-connector serves TWO audiences. **(A) MCP developers** write their MCP server +
 > hooks (and slash commands / Agent Skills / subagents / memory / status line) ONCE with `defineConnector({...})`;
 > the CLI detects every installed AI-agent host, renders the right config in each one's
@@ -187,7 +193,7 @@ fully-defaulted `ResolvedConnector` that adapters and the CLI consume.
 | `skills` | `SkillDef[]` | `[]` | Agent Skills → native content files. |
 | `subagents` | `SubagentDef[]` | `[]` | Named subagents → native content files. |
 | `memory` | `MemoryDef[]` | `[]` | Standing guidance → marker-fenced MANAGED BLOCKS in each host's memory/rules file (AGENTS.md-first; see §2.4). |
-| `statusline` | `StatuslineDef` | — | HUD / status-line handler (SINGULAR, not an array). A `render(ctx)` fallback plus optional host-specific render/options overrides; deploys on antigravity-cli, claude-code and qwen-code today; other hosts skip-warn. See §2.5. |
+| `statusline` | `StatuslineDef` | — | HUD / status-line handler (SINGULAR, not an array). A `render(ctx)` fallback plus optional host-specific render/options overrides; deploys on antigravity-cli, claude-code, droid, qoder-cli and qwen-code. See §2.5. |
 | `actions` | `ActionDef[]` | `[]` | Named actions the connector exposes for user-triggered dispatch, with optional label/icon/placement/confirm metadata and per-host overrides. See §2.6. |
 | `platforms` | `Partial<Record<PlatformId, PlatformOverride>>` | `{}` | Per-platform overrides / escape hatch (`extra`, `nativeHooks`, `configPatch`, `memory` target/mode tuning, disable a surface, force scope). |
 | `targets` | `"auto" \| PlatformId[]` | `"auto"` | `"auto"` = all detected; or an explicit allow-list. |
@@ -237,7 +243,7 @@ interface ServerDef {
 
 Each adapter renders `ServerDef` into the host's dialect. The **root key and field
 names differ per host** (constant per adapter): `mcpServers` (Claude Code, Cursor,
-Copilot CLI, Amp, Freebuff, Crush, Antigravity, …), `servers` (VS Code Copilot),
+Copilot CLI, Amp, Freebuff, Antigravity, …), `servers` (VS Code Copilot and Visual Studio Copilot),
 `mcp_servers` (Codex TOML), `mcp` (Warp). Field renames like `cwd`↔`working_directory`
 and `env`↔`environment` are handled per adapter. An adapter that cannot honor a
 requested transport downgrades-or-skips and **reports** it — it never throws.
@@ -504,8 +510,8 @@ detected paradigm):
   reads the payload, normalizes it, runs your handler, and formats the reply.
 - `ts-plugin` — host loads a generated JS/TS module exporting lifecycle functions
   that import your handler.
-- `mcp-only` — no hook layer; only the MCP server is installed and hooks are reported
-  unavailable for that host.
+- `mcp-only` — no hook dispatch. MCP transports and any supported content
+  surfaces vary by adapter.
 
 Fail-open is the runtime contract: the hook entrypoint never rejects, so a framework
 or handler bug can't wedge a host's tool call.
@@ -563,13 +569,11 @@ present, must be a string; a key that collides with one of the 13 normalized
 API for those (it gets normalization, matcher evaluation, and HookResponse mapping).
 A connector whose ONLY payload is a `nativeHooks` declaration is valid.
 
-Support is opt-in per adapter via `PlatformCapabilities.supportsNativeHooks`
-(optional, read `?? false`) — **only claude-code sets it today** (settings.json hook
-keys are free-form event names, so entries install verbatim: event-name key, the
-def's matcher, the same home-bin command shape; uninstall removes them; doctor
-counts them only when declared). `nativeHooks` is keyed per platform, so a
-declaration only ever applies to the platform it sits under; an adapter without the
-capability reports the standard skip-warn ChangeRecord (never silent). At runtime
+Adapters opt into this feature via `PlatformCapabilities.supportsNativeHooks`.
+Use `await hostsSupporting("nativeHooks")` for the installed SDK's host list.
+Claude Code and Qoder CLI accept host-specific event names in `settings.json`.
+Each `nativeHooks` declaration applies only to its platform. An adapter without
+this capability reports a warning and skips the declaration. At runtime
 the hook CLI accepts the non-union event name when the resolved connector declares
 it (`agent-connector hook claude-code TaskCompleted --connector <id>`), bypassing
 normalized parse/format entirely: stdin JSON → `NativeHookEvent{raw}` → handler →
@@ -651,8 +655,8 @@ interface MemoryDef {            // standing guidance → a managed block in the
   scanning). A **soft 4 KiB budget** is reported at install time as a `warn`
   ChangeRecord, not a config error.
 
-**Per-platform surface support** (from `docs/research/surfaces-design.md`; adapters
-that don't support a surface skip with a warning):
+**Selected content paths.** The coverage matrix lists the full set of adapters.
+Paths below are relative to the project unless marked as user paths.
 
 | Platform | command | skill | subagent |
 |---|---|---|---|
@@ -667,11 +671,25 @@ that don't support a surface skip with a warning):
 | kilo | `.kilocode/commands/<n>.md` (md+fm) | — | `.kilocode/agents/<n>.md` (md+fm) |
 | pi | — | `.pi/skills/<n>/SKILL.md` | — |
 | antigravity (+ antigravity-cli) | `.agent/workflows/<n>.md` (project; user → `~/.gemini/antigravity/global_workflows/<n>.md`) | `.agents/skills/<n>/SKILL.md` | — |
-| all others | — | — | — |
+| auggie | `.augment/commands/<n>.md` | `.augment/skills/<n>/SKILL.md` | `.augment/agents/<n>.md` |
+| qoder-cli | `.qoder/commands/<n>.md` | `.qoder/skills/<n>/SKILL.md` | `.qoder/agents/<n>.md` |
+| visual-studio-copilot | `.github/prompts/<n>.prompt.md` (project) | `.github/skills/<n>/SKILL.md` or `~/.copilot/skills/<n>/SKILL.md` | `.github/agents/<n>.agent.md` or `~/.copilot/agents/<n>.agent.md` |
+| android-studio | — | `.android-studio/skills/<n>/SKILL.md` | — |
 
-`md+fm` = YAML frontmatter + markdown body. Skills are uniformly folder-per-skill
-`SKILL.md` (`name`+`description` frontmatter) plus optional `resources` files; only
-the parent dir differs per platform.
+`md+fm` = YAML frontmatter + markdown body. Each skill has a folder containing
+`SKILL.md` (`name` and `description` frontmatter) and optional `resources` files.
+
+Auggie, Qoder and Android Studio (Quail 1 or newer) use the same relative paths
+under the home directory for user skills. Visual Studio prompt files require
+project scope.
+
+**Desktop skill exports.** At user scope, install exports files under
+`<dataRoot>/exports/<host>/<connector-id>/`. For `lm-studio`, add
+`<skill>/SKILL.md` in Bionic Settings → Skills. For `claude-desktop`, upload
+`<skill>.zip` under Plugins → Add → Upload plugin (or Customize → Skills)
+and enable the skill. The user completes these imports in the app.
+A successful export does not confirm activation, and uninstall leaves any
+imported copies in the app.
 
 **The `memory` surface — managed blocks in the file each host actually reads.**
 Unlike commands/skills/subagents (files agent-connector wholly owns), memory edits
@@ -707,6 +725,11 @@ Marker + edit-detection semantics:
   and fence-aware (marker text quoted inside backtick/tilde code fences never
   matches); stray lone markers are recovered (backup + strip the marker line
   only), and duplicate pairs from past bugs collapse into one on every upsert.
+
+**CLI and IDE memory paths.** Auggie uses `.augment/rules/agent-connector.md`
+under the project or home directory. Qoder uses project `AGENTS.md` or
+`~/.qoder/AGENTS.md`. Android Studio reads project `AGENTS.md`. Visual Studio
+Copilot uses `.github/copilot-instructions.md` or `~/copilot-instructions.md`.
 
 **AGENTS.md-first policy (where the block goes).** Most supporting
 hosts read the open AGENTS.md standard (https://agents.md — plain-markdown "README
@@ -875,7 +898,10 @@ shape and may pass `refreshInterval`, `respectUserColors`, and
 `hideContextIndicator`. Its documented row cap is modeled via `statuslineMaxLines`,
 while connector-declared `options.maxLines` is still enforced by the framework for
 all statusline hosts. On **antigravity-cli**, install writes the `agy` command
-statusline shape under `~/.gemini/antigravity-cli/settings.json`.
+statusline shape under `~/.gemini/antigravity-cli/settings.json`. **droid** uses
+the top-level `statusLine` object with `command` and optional `maxRows`.
+**qoder-cli** writes `statusLine` with `type: "command"` and `command` in
+`.qoder/settings.json`.
 
 Registration REUSES the configPatch ownership ledger: **set-if-absent, never clobber
 a `statusLine` agent-connector doesn't own** (skip-warn + manual-edit printed),
@@ -1743,7 +1769,7 @@ the opt-in count_tokens calibration sampler; either missing → disabled — the
 Current counts and per-host coverage are canonical at https://agent-connector.ai/coverage.
 Paradigm taxonomy (the deepest cross-platform divergence):
 
-### `json-stdio` — full hook dispatch (24)
+### `json-stdio` — full hook dispatch (26)
 One universal hook entrypoint binary handles all of them.
 
 | Platform | id | MCP native target (root key / file) |
@@ -1765,15 +1791,17 @@ One universal hook entrypoint binary handles all of them.
 | Droid (Factory) | `droid` | `~/.factory/mcp.json` → `mcpServers` (hooks in separate `~/.factory/hooks.json`) |
 | OpenHands | `openhands` | `~/.openhands/mcp.json` → `mcpServers` (FastMCP entry shape; `$OPENHANDS_PERSISTENCE_DIR`); hooks in a separate Claude-Code-plugin-compatible `.openhands/hooks.json` (6 events) |
 | Antigravity (IDE) | `antigravity` | `~/.gemini/antigravity/mcp_config.json` → `mcpServers` (hooks.json) |
-| Antigravity CLI (`agy`) | `antigravity-cli` | shares `~/.gemini/antigravity/` |
+| Antigravity CLI (`agy`) | `antigravity-cli` | `~/.gemini/config/mcp_config.json` → `mcpServers` (stdio or Streamable HTTP at `serverUrl`, project `.agents/mcp_config.json`) |
 | Continue | `continue` | `~/.continue/config.yaml` → `mcpServers` (YAML ARRAY, keyed by `name`); hooks in a separate `settings.json` (honors `CONTINUE_GLOBAL_DIR`) |
 | Amazon Q Developer CLI | `amazon-q` | `~/.aws/amazonq/mcp.json` (user) / `.amazonq/mcp.json` (project) → `mcpServers` (hooks in the built-in default agent file `cli-agents/q_cli_default.json` — a bare `default.json` would be an inactive custom agent: trigger-keyed `hooks` object, entries `{ command, matcher? }`; subagents as per-agent JSON `cli-agents/<name>.json` where the filename is the agent name) |
 | Grok Build (xAI) | `grok-build` | `$GROK_HOME/config.toml` (default `~/.grok`) → `[mcp_servers.*]` TOML (stdio `{ command, args, env, enabled }`, remote `{ url, headers }`; Grok expands its OWN `${VAR}` in these string fields at load time); hooks in a SEPARATE `$GROK_HOME/hooks/*.json` (Claude-compatible `{ hooks: { <Event>: [{ matcher?, hooks:[...] }] } }`); skills `skills/<n>/SKILL.md`, commands `commands/<n>.md`, agents `agents/<n>.md`, memory `AGENTS.md`. xAI's OFFICIAL agent (xai-org/grok-build, Apache-2.0, bin `grok`) — shares the default `~/.grok` DIRECTORY with `grok-cli` but never a file, so each adapter detects on its own marker (`config.toml` vs `user-settings.json`) |
-| Grok CLI | `grok-cli` | `~/.grok/user-settings.json` → `mcp.servers` (JSON ARRAY, keyed by `id`); hooks in the SAME file under top-level `hooks` (Claude nested-rule shape). USER-SCOPE ONLY — community superagent-ai/grok-cli (npm `grok-dev`, bin `grok`), UNRELATED to `grok-build` above |
+| Grok CLI (Superagent community, `grok-dev`) | `grok-cli` | `~/.grok/user-settings.json` → `mcp.servers` (JSON ARRAY, keyed by `id`); hooks in the SAME file under top-level `hooks` (Claude nested-rule shape). USER-SCOPE ONLY — community superagent-ai/grok-cli (npm `grok-dev`, bin `grok`), UNRELATED to `grok-build` above |
 | Devin CLI (Cognition) | `devin` | `~/.config/devin/config.json` (user; `%APPDATA%\devin\config.json` on Windows) / `.devin/config.json` (project) → `mcpServers` (object map; native `${env:VAR}`); hooks under the SAME file's `hooks` key (Claude-compatible NESTED-rule shape; reply is the simple top-level `{decision:"approve"\|"block"\|"deny", reason}`, exit 2 blocks) |
 | Open Interpreter | `open-interpreter` | `~/.openinterpreter/config.toml` (`$INTERPRETER_HOME`; NOT `$CODEX_HOME`) → `[mcp_servers.*]` TOML table; hooks in `~/.openinterpreter/hooks.json` / `.openinterpreter/hooks.json` (Claude-shaped, a Codex fork; SessionEnd also fires) |
+| Auggie CLI | `auggie` | `~/.augment/settings.json` (user) / `.augment/settings.json` (project) → `mcpServers`. Supports stdio, HTTP and SSE. Hooks share settings.json. Auggie uses `PromptSubmit` for `UserPromptSubmit` and also supports `PreToolUse`, `PostToolUse`, `SessionStart`, `SessionEnd`, `Stop` and `Notification`. |
+| Qoder CLI | `qoder-cli` | `~/.qoder/settings.json` (user) / `.qoder/settings.json` (project) → `mcpServers`. Supports stdio, HTTP and SSE. Project servers require user approval in Qoder. The same file holds hooks for all 13 normalized events, `nativeHooks` and the status line. |
 
-### `mcp-only` — MCP registration only, no hook layer (10)
+### `mcp-only` — no hook dispatch (14)
 Detection surfaces "hooks unavailable here."
 
 | Platform | id | MCP native target |
@@ -1788,6 +1816,10 @@ Detection surfaces "hooks unavailable here."
 | Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` (user/global ONLY) → `mcpServers` (object map; stdio `{ command, args?, env? }`, remote `{ serverUrl, headers? }` — `serverUrl` not `url`) |
 | Junie | `junie` | JetBrains' OWN agent (distinct from jetbrains-copilot) — `~/.junie/mcp/mcp.json` (user) / `.junie/mcp/mcp.json` (project) → `mcpServers` (object map; stdio `{ command, args?, env? }`, remote `{ url, headers? }` — `url` not `serverUrl`; no type/disabled) |
 | Mistral Vibe | `mistral-vibe` | `.vibe/config.toml` (project, precedence) / `~/.vibe/config.toml` (user) → `[[mcp_servers]]` (TOML ARRAY-OF-TABLES, keyed by `name`; stdio `{ name, transport:"stdio", command, args?, env? }`, remote `{ name, transport:"http"\|"streamable-http", url, headers? }` — distinct from codex's table-keyed `[mcp_servers.<name>]`) |
+| LM Studio | `lm-studio` | `~/.lmstudio/mcp.json` (user only, falls back to an existing `~/.cache/lm-studio/mcp.json` when the current file is absent) → `mcpServers`. Supports stdio and HTTP. |
+| Android Studio | `android-studio` | Newest compatible stable profile (Otter 3 or later) under `Google/AndroidStudio*/mcp.json` in the OS configuration directory (user only, latest preview if no stable profile exists) → `mcpServers`. HTTP uses `httpUrl`, SSE uses `url`. A stdio connector needs a remote `platforms["android-studio"].server` override. |
+| Visual Studio Copilot | `visual-studio-copilot` | `~/.mcp.json` (user) / `.vs/mcp.json` (solution) → `servers`. Supports stdio, HTTP and SSE. Use project scope if the user file already contains only the `mcpServers` dialect. For Visual Studio Code use `vscode-copilot`. |
+| Claude Desktop | `claude-desktop` | `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows default) → `mcpServers`. Windows prefers existing MSIX configs under `%LOCALAPPDATA%\Claude-Data` or `%LOCALAPPDATA%\Packages`. On Linux the adapter uses `$XDG_CONFIG_HOME/Claude/claude_desktop_config.json` (default `~/.config/Claude/claude_desktop_config.json`). User scope, stdio only. Quit and restart Claude Desktop to load changes. |
 
 ### `ts-plugin` — framework-generated bridge module (8)
 

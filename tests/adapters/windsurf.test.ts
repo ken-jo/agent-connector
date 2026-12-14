@@ -120,7 +120,7 @@ createAdapterSuite({ adapter: windsurfAdapter, paradigm: "mcp-only" });
 describe("windsurf adapter — identity + capabilities", () => {
   it("is an mcp-only host with the right identity and surface flags", () => {
     expect(windsurfAdapter.id).toBe("windsurf");
-    expect(windsurfAdapter.name).toBe("Windsurf");
+    expect(windsurfAdapter.name).toBe("Devin Desktop (formerly Windsurf)");
     expect(windsurfAdapter.paradigm).toBe("mcp-only");
     // Memory is WIRED (Windsurf reads .windsurf/rules, not AGENTS.md): the
     // adapter declares supportsMemory and writes a dedicated always-on rule file.
