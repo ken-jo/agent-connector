@@ -26,7 +26,8 @@ import type { ProductRoute } from "@/product-routes";
 import { AgentArchitecturePage } from "@/components/agents/AgentArchitecturePage";
 import { blogPostBySlug } from "@/components/blog/blog-data";
 import { sectionRegistry } from "@/components/docs/DocsContent";
-import { trackOrder, tracks, type TrackId } from "@/components/docs/docs-data";
+import { DocsLayout } from "@/components/docs/DocsLayout";
+import { trackOrder, trackOfSection, tracks, type TrackId } from "@/components/docs/docs-data";
 import { AgentHostArchitectureStudyPage } from "@/components/study/AgentHostArchitectureStudyPage";
 
 export { trackOrder, tracks };
@@ -37,11 +38,11 @@ export function renderDocsSection(sectionId: string, route: string): string | nu
   if (!Section) return null;
   return renderToStaticMarkup(
     <StaticRouter location={route}>
-      <main data-prerender="docs" className="mx-auto w-full max-w-4xl px-6 py-12">
+      <DocsLayout activeId={sectionId} track={trackOfSection[sectionId]}>
         <div className="space-y-14">
           <Section />
         </div>
-      </main>
+      </DocsLayout>
     </StaticRouter>,
   );
 }

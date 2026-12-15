@@ -23,6 +23,8 @@ import { ADAPTER_REGISTRY } from "../../src/adapters/registry.js";
 import { featuredHostIds } from "../../site/src/featured-hosts.js";
 import { DEFAULT_DESCRIPTION } from "../../site/src/components/docs/meta.js";
 
+import { searchDocs, searchIndex } from "../../site/src/components/docs/search-index.js";
+
 const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
@@ -148,5 +150,21 @@ describe("public product entry points", () => {
     expect(product).toContain("Sample data");
     expect(product).toContain('to="/docs/user/vault"');
     expect(product).toContain('to="/docs/user/manager"');
+  });
+});
+
+describe("documentation search", () => {
+  it.each([
+    ["share a key", "vault-details"],
+    ["  SERVER    settings ", "manager-settings"],
+    ["defineConnector", "define-connector"],
+  ])("ranks the relevant destination first for %s", (query, id) => {
+    expect(searchDocs(query)[0]?.id).toBe(id);
+  });
+  it("requires every search term", () => {
+    expect(searchDocs("a nonexistentdocument")).toEqual([]);
+  });
+  it("keeps each palette destination unique", () => {
+    expect(new Set(searchIndex.map(entry => entry.id)).size).toBe(searchIndex.length);
   });
 });

@@ -1,151 +1,90 @@
-import * as React from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeftRight, ChevronRight } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { trackIds, tracks, type TrackId } from "./docs-data";
+import {
+  ArrowUpRight, Blocks, BookOpen, Box, Braces, ChartNoAxesColumn, ChevronDown, CircleHelp,
+  CodeXml, Compass, FileCode2, Fingerprint, Gauge, Layers, Library, Monitor, Plug, Puzzle, Rocket,
+  Server, ShieldCheck, SquareTerminal, Waypoints, Wrench, type LucideIcon,
+} from "lucide-react";
+import { tracks, type TrackId } from "./docs-data";
 
-interface DocsSidebarProps {
-  activeId: string;
-  track: TrackId;
-  onNavigate?: () => void;
-  className?: string;
-}
-
-/**
- * Collapse state is persisted per track — group titles like "Getting Started"
- * could otherwise collide across tracks' sidebars.
- */
-const storageKey = (track: TrackId) =>
-  `agent-connector.docs.collapsed-groups.${track}`;
-
-/** Read the persisted set of collapsed group titles (best-effort). */
-function readCollapsed(track: TrackId): Set<string> {
+const icons: Record<string, LucideIcon> = {
+  overview: Compass, manager: Monitor, vault: ShieldCheck, usage: ChartNoAxesColumn,
+  "coverage-confidence": Gauge, introduction: BookOpen, installation: Box, sdk: Braces,
+  "quick-start": Rocket, "embed-cli": SquareTerminal, "define-connector": CodeXml,
+  server: Server, hooks: Waypoints, surfaces: Layers, packaging: Blocks, privacy: Fingerprint,
+  "telemetry-overview": Gauge, "telemetry-surfaces": Layers, leaderboards: ChartNoAxesColumn,
+  cli: SquareTerminal, platforms: Monitor, "hooks-guide": BookOpen, "add-a-platform": Plug,
+  "operating-model": Wrench, troubleshooting: CircleHelp, "mcp-beginner": BookOpen,
+  "publish-mcp-server": Rocket, "beginner-demo-lab": SquareTerminal, "first-mcp-server": Server,
+  "connect-first-host": Plug, "first-connector-surfaces": Layers, "operate-connector": Wrench,
+  "ucp-mcp-server": Box, "connector-concepts": Library, "agent-architectures": Blocks,
+  "host-hooks": Waypoints, "hud-statusline": SquareTerminal, "actions-guide": Puzzle,
+  "special-surfaces": FileCode2,
+};
+const labels: Record<string, string> = {
+  surfaces: "Connector surfaces", "embed-cli": "Branded CLI", "hooks-guide": "Cross-platform hooks",
+  "mcp-beginner": "MCP fundamentals", "publish-mcp-server": "Publish an MCP server",
+  "operate-connector": "Maintain a connector", "special-surfaces": "Skills, commands & memory",
+  "ucp-mcp-server": "Commerce MCP tutorial", "telemetry-surfaces": "Five surfaces",
+  overview: "Quick start", vault: "Agent Vault", manager: "Harness Manager",
+};
+const storageKey = (track: TrackId) => "agent-connector.docs.collapsed-groups." + track;
+function readCollapsed(track: TrackId) {
+  if (typeof window === "undefined") return new Set<string>();
   try {
-    const raw = window.localStorage.getItem(storageKey(track));
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? new Set(arr.filter((x) => typeof x === "string")) : new Set();
-  } catch {
-    return new Set();
-  }
+    const list = JSON.parse(localStorage.getItem(storageKey(track)) ?? "[]");
+    if (Array.isArray(list)) return new Set<string>(list);
+  } catch { /* Storage may be unavailable. */ }
+  return new Set<string>();
 }
 
-export function DocsSidebar({
-  activeId,
-  track,
-  onNavigate,
-  className,
-}: DocsSidebarProps) {
-  const navGroups = tracks[track].groups;
-  const otherTracks = trackIds.filter((id) => id !== track);
-  const [collapsed, setCollapsed] = React.useState<Set<string>>(() =>
-    typeof window === "undefined" ? new Set() : readCollapsed(track),
-  );
-
-  // The group that owns the currently-active section — it is force-open so the
-  // scroll-spy highlight is never hidden inside a collapsed group.
-  const activeGroupTitle = React.useMemo(() => {
-    const g = navGroups.find((grp) => grp.items.some((i) => i.id === activeId));
-    return g?.title;
-  }, [navGroups, activeId]);
-
-  const toggle = React.useCallback(
-    (title: string) => {
-      setCollapsed((prev) => {
-        const next = new Set(prev);
-        if (next.has(title)) next.delete(title);
-        else next.add(title);
-        try {
-          window.localStorage.setItem(
-            storageKey(track),
-            JSON.stringify([...next]),
-          );
-        } catch {
-          /* ignore */
-        }
-        return next;
-      });
-    },
-    [track],
-  );
-
-  return (
-    <nav aria-label="Docs sections" className={cn("text-[0.82rem]", className)}>
-      {/* Track header — which docs track this sidebar belongs to + quick links
-          to the other track homes (no chooser round-trip). */}
-      <div className="mb-5 px-3">
-        <p className="font-mono text-[0.78rem] font-semibold uppercase leading-4 tracking-[0.16em] text-foreground">
-          <span aria-hidden>{tracks[track].glyph}</span> {tracks[track].label}{" "}
-          track
-        </p>
-        <div className="mt-2 flex flex-col gap-1">
-          {otherTracks.map((otherTrack) => (
-            <Link
-              key={otherTrack}
-              to={tracks[otherTrack].basePath}
-              onClick={onNavigate}
-              className="inline-flex items-center gap-1.5 text-[0.82rem] leading-5 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <ArrowLeftRight className="size-3.5 shrink-0" />
-              {tracks[otherTrack].label}
-            </Link>
-          ))}
-        </div>
-      </div>
-      <ul className="space-y-6">
-        {navGroups.map((group) => {
-          // Open when not explicitly collapsed, OR when it owns the active item.
-          const isOpen =
-            !collapsed.has(group.title) || group.title === activeGroupTitle;
-          const panelId = `docs-group-${group.title.replace(/\s+/g, "-").toLowerCase()}`;
-          return (
-            <li key={group.title}>
-              <button
-                type="button"
-                onClick={() => toggle(group.title)}
-                aria-expanded={isOpen}
-                aria-controls={panelId}
-                className="group/btn mb-2.5 flex w-full items-start gap-1.5 px-3 text-left font-mono text-[0.68rem] font-semibold uppercase leading-4 tracking-[0.15em] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <ChevronRight
-                  className={cn(
-                    "mt-0.5 size-3 shrink-0 transition-transform",
-                    isOpen && "rotate-90",
-                  )}
-                />
-                <span className="min-w-0 flex-1 text-left">{group.title}</span>
-              </button>
-              {isOpen ? (
-                <ul
-                  id={panelId}
-                  className="space-y-1 border-l border-border"
-                >
-                  {group.items.map((item) => {
-                    const active = item.id === activeId;
-                    return (
-                      <li key={item.id}>
-                        <Link
-                          to={`/docs/${track}/${item.id}`}
-                          onClick={onNavigate}
-                          aria-current={active ? "page" : undefined}
-                          className={cn(
-                            "-ml-px block border-l-2 py-1.5 pl-4 pr-3 text-[0.82rem] leading-5 transition-colors",
-                            active
-                              ? "border-foreground font-medium text-foreground"
-                              : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
-                          )}
-                        >
-                          {item.label}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
+export function DocsSidebar({ activeId, track, onNavigate }: {
+  activeId: string; track: TrackId; onNavigate?: () => void;
+}) {
+  const groups = tracks[track].groups;
+  const current = groups.find(group => group.items.some(i => i.id === activeId))?.title;
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(track));
+  const active = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (current) setCollapsed(old => {
+      const next = new Set(old);
+      next.delete(current);
+      return next;
+    });
+  }, [activeId, current]);
+  useEffect(() => {
+    const el = active.current;
+    const panel = el?.closest(".dc-left");
+    if (!el || !panel) return;
+    const top = el.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    if (top < 12 || top > panel.clientHeight - 50) panel.scrollTop += top - panel.clientHeight / 3;
+  }, [activeId, collapsed]);
+  function toggle(title: string) {
+    const next = new Set(collapsed);
+    if (next.has(title)) next.delete(title);
+    else next.add(title);
+    setCollapsed(next);
+    try { localStorage.setItem(storageKey(track), JSON.stringify([...next])); } catch { /* optional */ }
+  }
+  return <nav aria-label="Docs sections" className="dc-side">
+    {groups.map(group => <div key={group.title}>
+      <button className="flex items-start text-[0.78rem]" aria-expanded={!collapsed.has(group.title)}
+        onClick={() => toggle(group.title)}>
+        <span className="min-w-0 flex-1 text-left">{group.title}</span><ChevronDown size={14}/>
+      </button>
+      {!collapsed.has(group.title) && group.items.map(({id, label}) => {
+        const Icon = icons[id] ?? BookOpen;
+        return <Link key={id} to={"/docs/" + track + "/" + id} onClick={onNavigate}
+          className="text-[0.82rem] leading-5" ref={activeId === id ? active : undefined}
+          aria-current={activeId === id ? "page" : undefined}>
+          <Icon size={16} aria-hidden="true"/>{labels[id] ?? label}
+        </Link>;
+      })}
+    </div>)}
+    <div className="dc-related">
+      <span className="text-[0.68rem]">Resources</span>
+      <Link to="/coverage" onClick={onNavigate}><Monitor size={16}/>Host coverage<ArrowUpRight size={13}/></Link>
+      <Link to="/wizard" onClick={onNavigate}><Puzzle size={16}/>Connector wizard<ArrowUpRight size={13}/></Link>
+    </div>
+  </nav>;
 }

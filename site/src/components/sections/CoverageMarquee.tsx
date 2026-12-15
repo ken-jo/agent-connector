@@ -2,9 +2,9 @@ import { featuredPlatforms, homepageHighlights, homepagePlatforms } from "@/feat
 import { Link } from "react-router-dom";
 
 import { Section, SectionHeading } from "@/components/sections/Section";
+import { HostIcon } from "@/components/ui/HostIcon";
 import { cn } from "@/lib/utils";
 import {
-  brandColor,
   byParadigmFamilyName,
   formFactorShort,
   hostSource,
@@ -14,15 +14,8 @@ import {
 } from "@/data";
 
 /**
- * Landing coverage teaser — a lightweight, dependency-free auto-scrolling
- * marquee that replaces the detailed rank-tier wall (which now lives at
- * /coverage). Host NAMES only (no logos, no paradigm dot, no pill outline) —
- * a clean flowing line separated by `·`, with a small form-factor tag
- * (CLI / IDE / Ext). Each name is tinted with the host's brand color
- * (`brandColor[id]` — mid-tone hexes tuned to read on BOTH the dark and light
- * theme backgrounds; see platform-data.ts). A clean 2-tier size scheme: the
- * BIG tier — editorial highlights, closed-source frontier hosts PLUS the famous-vendor OSS set
- * (NOTABLE_VENDOR_OSS) — renders larger/bolder; everyone else renders smaller.
+ * The host icons are shared with /coverage. Keep the existing homepage
+ * highlights and use neutral type so marks stay legible on both themes.
  *
  * Two rows scroll horizontally in OPPOSITE directions in a continuous,
  * seamless loop. The loop is pure CSS (`@keyframes` translateX, see
@@ -58,12 +51,13 @@ function HostChip({ platform }: { platform: Platform }) {
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-baseline gap-1.5",
+        "inline-flex shrink-0 items-center gap-2 text-foreground",
         isBig ? "text-xl font-semibold" : "text-base font-medium",
       )}
       title={`${platform.name} — ${paradigm.label}`}
     >
-      <span style={{ color: brandColor[platform.id] }}>{platform.name}</span>
+      <HostIcon id={platform.id} className={isBig ? "size-6" : "size-5"} />
+      <span>{platform.name}</span>
       {ffShort && !platform.name.toLowerCase().endsWith(" " + ffShort.toLowerCase()) ? (
         <span className="font-mono text-[10px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
           {ffShort}
@@ -139,7 +133,7 @@ export function CoverageMarquee() {
       {/* Edge fade masks: a left/right gradient mask so chips dissolve at the
           edges instead of hard-clipping. Decorative — aria-hidden on rows. */}
       <div
-        className="mt-12 flex flex-col gap-3 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+        className="mt-12 flex flex-col gap-5 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
       >
         <MarqueeRow hosts={rowA} direction="left" />
         <MarqueeRow hosts={rowB} direction="right" />

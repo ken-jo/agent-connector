@@ -711,10 +711,7 @@ describe("platform/paradigm drift guard (registry is the source of truth)", () =
   });
 
   it("brandColor gives EVERY landing platform exactly one 6-digit hex", () => {
-    // The coverage marquee (CoverageMarquee.tsx) tints each host NAME with
-    // brandColor[id]. A missing entry would leave a host's name uncolored
-    // (falling back to the default foreground). Guard an exact partition: one
-    // entry per platform id, no stray keys, and each value a #RRGGBB hex.
+    // Each host icon tile uses the platform's own accent color.
     const platformIds = new Set(landingPlatforms.map((p) => p.id));
     const colorIds = new Set(Object.keys(brandColor));
     expect([...colorIds].sort()).toEqual([...platformIds].sort());
@@ -965,9 +962,12 @@ describe("platform/paradigm drift guard (registry is the source of truth)", () =
     // "agent hosts", not "agents" or "agent CLIs": the promise covers every
     // config-owning surface (CLI, IDE extension, desktop app), and the noun is
     // load-bearing — see PROJECT_MEMORY "Current Product Direction".
-    expect(docs).toContain("publicCoverageCount} production-relevant agent hosts");
-    expect(docs).toContain("publicCapabilityProfiles.length");
-    expect(docs).toContain("internal full registry currently has");
+    expect(docs).toContain("featuredPlatforms.length} featured agent hosts");
+    expect(docs).toContain("featuredProfiles.length");
+    expect(docs).toContain("featuredHostIds.has(profile.id)");
+    expect(docs).not.toContain("publicCoverageCount");
+    expect(docs).not.toContain("platformCount");
+    expect(docs).not.toContain("adapterCapabilityCount");
     expect(docs).not.toContain("{platformCount} registered deploy adapters");
     expect(docs).not.toContain("{platformCount}-adapter");
     expect(docs).not.toContain("{statuslineHostNames.length} / {adapterCapabilityCount}");
@@ -1284,6 +1284,17 @@ describe("platform/paradigm drift guard (registry is the source of truth)", () =
         doc,
         `ARCHITECTURE.md paradigm taxonomy quotes a stale \`${paradigm}\` count`,
       ).toContain(`**\`${paradigm}\`** (${truth[paradigm]!.length})`);
+    }
+  });
+
+  it("provides a local icon for every featured host", () => {
+    const sprite = readFileSync("site/public/host-icons/hosts.svg", "utf8");
+    const symbols = [...sprite.matchAll(/<symbol\b[^>]*\bid="([^"]+)"/g)].map(match => match[1]);
+    expect(existsSync("site/public/host-icons/auggie.png")).toBe(true);
+    expect([...symbols, "auggie"].sort()).toEqual([...featuredHostIds].sort());
+    const ids = new Set([...sprite.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+    for (const [, ref] of sprite.matchAll(/(?:href="|url\()#([^")]+)/g)) {
+      expect(ids.has(ref), `missing SVG reference #${ref}`).toBe(true);
     }
   });
 

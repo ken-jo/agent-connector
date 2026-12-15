@@ -48,7 +48,8 @@ export interface SearchEntry {
  */
 const sectionHeadings: Record<string, { id: string; title: string }[]> = {
   introduction: [
-    { id: "two-pillars", title: "Two pillars" },
+    { id: "two-pillars", title: "Build your first integration" },
+    { id: "developer-coverage", title: "Check host support" },
   ],
   "mcp-beginner": [
     { id: "mcp-architecture-map", title: "Architecture map: who owns what?" },
@@ -176,6 +177,9 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "memory-rules", title: "Memory is the easiest surface to overuse" },
     { id: "surface-expansion-path", title: "A sane expansion path" },
   ],
+  "agent-architectures": [
+    { id: "architecture-index", title: "Architecture index" },
+  ],
   installation: [
     { id: "optional-global", title: "Optional: use the CLI directly" },
     { id: "from-source", title: "From source" },
@@ -186,10 +190,32 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "sdk-cli-boundary", title: "CLI boundary" },
     { id: "sdk-audit", title: "What the framework can audit" },
     { id: "sdk-agent-readiness", title: "Agent-ready references" },
+    { id: "sdk-server-shapes", title: "MCP server launch shapes" },
   ],
-  "quick-start": [],
+  "quick-start": [
+    { id: "quick-commands", title: "Install and preview" },
+    { id: "quick-config", title: "Define the server" },
+  ],
+  manager: [
+    { id: "manager-npm", title: "Start Harness Manager with npm" },
+    { id: "manager-build", title: "Build Harness Manager from source" },
+    { id: "manager-inventory", title: "Compare host configurations" },
+    { id: "manager-settings", title: "Change server settings and enable or disable MCP servers" },
+    { id: "manager-usage", title: "Understand host usage" },
+    { id: "manager-stdio", title: "Connect Manager MCP over stdio" },
+  ],
+  vault: [
+    { id: "vault-npm", title: "Start Agent Vault with npm" },
+    { id: "vault-build", title: "Build Vault from source" },
+    { id: "vault-private-entry", title: "Save a private API key" },
+    { id: "vault-details", title: "Share a key across hosts, edit scopes and manage expiry" },
+    { id: "vault-stdio", title: "Connect Vault MCP over stdio" },
+    { id: "vault-terminal", title: "Enter keys in a terminal" },
+    { id: "vault-approvals", title: "Approve a single Brave search" },
+  ],
   overview: [
-    { id: "qs-user", title: "Run it — zero setup" },
+    { id: "user-workflows", title: "Choose a task" },
+    { id: "qs-user", title: "Check token usage" },
   ],
   "embed-cli": [
     { id: "embed-package", title: "Depend on it + add a bin" },
@@ -199,9 +225,11 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
   ],
   usage: [
     { id: "usage-run", title: "Run it" },
+    { id: "per-mcp-vs-host", title: "Per-MCP usage vs host totals" },
   ],
   "coverage-confidence": [],
   "define-connector": [
+    { id: "define-example", title: "Minimal connector example" },
     { id: "connector-config", title: "ConnectorConfig" },
     { id: "validation-rules", title: "Top-level validation rules" },
     { id: "resolved-connector", title: "ResolvedConnector" },
@@ -236,6 +264,8 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "memory-targets", title: "AGENTS.md-first: where the block goes" },
     { id: "surface-validation", title: "Validation rules" },
     { id: "surface-support", title: "Per-platform surface support" },
+    { id: "statusline", title: "Status line" },
+    { id: "actions", title: "Actions" },
   ],
   packaging: [
     { id: "package-command", title: "The package command" },
@@ -256,6 +286,12 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "guarantees", title: "Local-first, zero-egress, opt-out" },
     { id: "confidence", title: "Confidence sources" },
     { id: "per-surface-leaderboard", title: "The per-surface leaderboard" },
+    { id: "telemetry-vocab", title: "Telemetry vocabulary" },
+  ],
+  privacy: [
+    { id: "privacy-usage", title: "Host scan and local usage data" },
+    { id: "privacy-serve-proxy", title: "Per-tool metrics from serve-proxy" },
+    { id: "privacy-switches", title: "Telemetry opt-out switches" },
   ],
   leaderboards: [
     { id: "connector-scoped", title: "Scoped to your connector" },
@@ -271,6 +307,7 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "paradigm-json-stdio", title: "json-stdio" },
     { id: "paradigm-mcp-only", title: "mcp-only" },
     { id: "paradigm-ts-plugin", title: "ts-plugin" },
+    { id: "generated-capability-snapshot", title: "Host capability snapshot" },
   ],
   "add-a-platform": [],
   "operating-model": [],
@@ -326,3 +363,24 @@ export const searchHaystack: Record<string, string> = Object.fromEntries(
       .toLowerCase(),
   ]),
 );
+
+/** Keep document order for ties, including an empty search. */
+export function searchDocs(query: string): SearchEntry[] {
+  const phrase = query.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!phrase) return searchIndex;
+  const terms = phrase.split(" ");
+  function score(entry: SearchEntry) {
+    const title = entry.title.toLowerCase();
+    const haystack = searchHaystack[entry.id];
+    if (title === phrase) return 6;
+    if (title.startsWith(phrase)) return 5;
+    if (title.includes(phrase)) return 4;
+    if (terms.every(term => title.includes(term))) return 3;
+    if (haystack.includes(phrase)) return 2;
+    return terms.every(term => haystack.includes(term)) ? 1 : 0;
+  }
+  return searchIndex.map(entry => ({ entry, score: score(entry) }))
+    .filter(result => result.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(result => result.entry);
+}
