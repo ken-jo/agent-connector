@@ -1,10 +1,11 @@
 import * as React from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { useNavigate } from "react-router-dom";
 import { FileText, Hash, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { trackIds, tracks } from "./docs-data";
-import { searchIndex, searchHaystack, type SearchEntry } from "./search-index";
+import { searchIndex, searchDocs, type SearchEntry } from "./search-index";
 
 /* ------------------------------------------------------------------ */
 /* Open-state hook + global ⌘K / Ctrl-K listener                       */
@@ -109,28 +110,6 @@ const groupTitleOf: Record<string, string> = Object.fromEntries(
   ),
 );
 
-/**
- * Substring + subsequence scorer over the precomputed haystack. Returns a
- * cmdk-compatible score in [0,1] (0 hides the item). Drives our own ranking so
- * descriptions/keywords match too, not just the visible title.
- */
-function scoreEntry(value: string, search: string): number {
-  const hay = searchHaystack[value];
-  if (!hay) return 0;
-  const q = search.trim().toLowerCase();
-  if (!q) return 1;
-  // Whole-phrase substring is the strongest signal.
-  const idx = hay.indexOf(q);
-  if (idx === 0) return 1;
-  if (idx > 0) return 0.85;
-  // Otherwise require every whitespace token to appear somewhere.
-  const tokens = q.split(/\s+/).filter(Boolean);
-  let matched = 0;
-  for (const t of tokens) if (hay.includes(t)) matched += 1;
-  if (matched === 0) return 0;
-  return (matched / tokens.length) * 0.6;
-}
-
 export function DocsSearchDialog({
   open,
   onOpenChange,
@@ -139,36 +118,22 @@ export function DocsSearchDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
+  const [query, setQuery] = React.useState("");
+  React.useEffect(() => { if (!open) setQuery(""); }, [open]);
 
   const go = React.useCallback(
     (entry: SearchEntry) => {
       onOpenChange(false);
-      // Navigate to the owning section's own page inside its track. Section
-      // results land on the page; heading results add the H3 anchor as a #hash
-      // so the page deep-links to that sub-heading. We also imperatively scroll
-      // in case we're already on that page (no nav event fires for an identical
-      // route).
-      const isHeading = entry.kind === "heading";
-      const path = isHeading
-        ? `/docs/${entry.track}/${entry.sectionId}#${entry.id}`
-        : `/docs/${entry.track}/${entry.sectionId}`;
-      navigate(path);
-      window.requestAnimationFrame(() => {
-        const target = isHeading
-          ? document.getElementById(entry.id)
-          : null;
-        if (target) {
-          target.scrollIntoView({ block: "start", behavior: "smooth" });
-        } else {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-      });
+      const hash = entry.kind === "heading" ? "#" + entry.id : "";
+      navigate(`/docs/${entry.track}/${entry.sectionId}${hash}`);
     },
     [navigate, onOpenChange],
   );
 
   // Group entries by sidebar group title, preserving index order within each.
   const grouped = React.useMemo(() => {
+    // Rank across tracks so Enter always opens the best matching result.
+    if (query.trim()) return [["Search results", searchDocs(query)] as const];
     const map = new Map<string, SearchEntry[]>();
     for (const entry of searchIndex) {
       const title = groupTitleOf[entry.sectionId] ?? "Docs";
@@ -179,22 +144,25 @@ export function DocsSearchDialog({
     return groupOrder
       .filter((t) => map.has(t))
       .map((t) => [t, map.get(t)!] as const);
-  }, []);
+  }, [query]);
 
   return (
     <Command.Dialog
       open={open}
       onOpenChange={onOpenChange}
       label="Search documentation"
-      shouldFilter
-      filter={scoreEntry}
+      shouldFilter={false}
       className="docs-cmdk"
       overlayClassName="fixed inset-0 z-[99] bg-black/50 backdrop-blur-sm"
-      contentClassName="fixed left-1/2 top-[18vh] z-[100] w-[92vw] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl outline-none"
+      contentClassName="fixed left-1/2 top-[7vh] sm:top-[18vh] z-[100] w-[92vw] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl outline-none"
     >
+      <Dialog.Title className="sr-only">Search documentation</Dialog.Title>
+      <Dialog.Description className="sr-only">Use the arrow keys to choose a result and Enter to open it.</Dialog.Description>
       <div className="flex items-center gap-2 border-b border-border px-4">
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <Command.Input
+          value={query}
+          onValueChange={setQuery}
           autoFocus
           placeholder="Search the docs…"
           className="h-12 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
@@ -209,7 +177,7 @@ export function DocsSearchDialog({
           No results found.
         </Command.Empty>
 
-        {grouped.map(([groupTitle, entries]) => (
+        {grouped.filter(([, entries]) => entries.length).map(([groupTitle, entries]) => (
           <Command.Group
             key={groupTitle}
             heading={groupTitle}
@@ -222,7 +190,7 @@ export function DocsSearchDialog({
                 keywords={[entry.title, entry.sectionLabel]}
                 onSelect={() => go(entry)}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/90",
+                  "flex cursor-pointer normal-case tracking-normal items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/90",
                   "data-[selected=true]:bg-accent data-[selected=true]:text-foreground",
                 )}
               >
@@ -231,11 +199,11 @@ export function DocsSearchDialog({
                 ) : (
                   <Hash className="size-4 shrink-0 text-muted-foreground" />
                 )}
-                <span className="min-w-0 flex-1 truncate font-medium">
+                <span className="min-w-0 flex-1 text-left leading-5 font-medium [overflow-wrap:anywhere]">
                   {entry.title}
                 </span>
                 {entry.kind === "heading" ? (
-                  <span className="shrink-0 truncate text-xs text-muted-foreground">
+                  <span className="hidden sm:inline-block max-w-[36%] shrink-0 truncate text-xs text-muted-foreground">
                     {entry.sectionLabel}
                   </span>
                 ) : null}

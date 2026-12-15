@@ -1,3 +1,4 @@
+import { Steps } from "@mintlify/components";
 import { localLaunch } from "@/local-launch";
 import * as React from "react";
 import { Link } from "react-router-dom";
@@ -7,25 +8,13 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
-  adapterCapabilityCount,
-  adapterCapabilityProfiles,
   generatedSurfaceKeys,
   generatedSurfaceLabels,
   type GeneratedSurfaceKey,
 } from "@/adapter-capabilities.generated";
-// `platformCount` is the internal full adapter registry. Public-facing guide
-// prose uses the production-relevant coverage count instead, so low-star OSS
-// hosts can stay supported without becoming marketing noise.
-import {
-  formFactorShortLabels,
-  paradigms,
-  platformCount,
-} from "@/data";
-import {
-  publicCapabilityProfiles,
-  publicCoverageCount,
-  publicCoveragePlatforms,
-} from "@/components/coverage-wall/public-coverage";
+import { formFactorShortLabels, paradigms } from "@/data";
+import { featuredHostIds, featuredPlatforms } from "@/featured-hosts";
+import { publicCapabilityProfiles } from "@/components/coverage-wall/public-coverage";
 import { hostSourceReviewNote } from "@/components/agents/host-architecture-model";
 import {
   DocSection,
@@ -61,9 +50,9 @@ import {
   cliCommands,
   internalEntrypoints,
   sharedFlags,
-  jsonStdioPlatforms,
-  mcpOnlyPlatforms,
-  tsPluginPlatforms,
+  jsonStdioPlatforms as allJsonStdioPlatforms,
+  mcpOnlyPlatforms as allMcpOnlyPlatforms,
+  tsPluginPlatforms as allTsPluginPlatforms,
   doctorStatusRows,
   configErrorRows,
   syncedPlatforms,
@@ -80,6 +69,12 @@ import {
 } from "./docs-data";
 import { HooksGuideSection } from "./HooksGuide";
 import { PackagingGuideSection } from "./PackagingGuide";
+
+const featuredProfiles = publicCapabilityProfiles.filter(profile => featuredHostIds.has(profile.id));
+const isFeatured = (entry: PlatformEntry) => featuredHostIds.has(entry.id);
+const jsonStdioPlatforms = allJsonStdioPlatforms.filter(isFeatured);
+const mcpOnlyPlatforms = allMcpOnlyPlatforms.filter(isFeatured);
+const tsPluginPlatforms = allTsPluginPlatforms.filter(isFeatured);
 
 const mcp101ArchitectureFlow = `User asks a question
         |
@@ -761,16 +756,16 @@ const generatedCapabilitySummaryRows: {
 }[] = generatedSurfaceKeys.map((key) => ({
   key,
   label: generatedSurfaceLabels[key],
-  count: adapterCapabilityProfiles.filter((p) => p.surfaces[key]).length,
+  count: featuredProfiles.filter((p) => p.surfaces[key]).length,
 }));
 
-const publicSurfaceHostNames = (key: GeneratedSurfaceKey): string[] =>
-  publicCapabilityProfiles
+const featuredSurfaceHostNames = (key: GeneratedSurfaceKey): string[] =>
+  featuredProfiles
     .filter((p) => p.surfaces[key])
     .map((p) => p.name);
 
-const statuslineHostNames = publicSurfaceHostNames("statusline");
-const actionHostNames = publicSurfaceHostNames("actions");
+const statuslineHostNames = featuredSurfaceHostNames("statusline");
+const actionHostNames = featuredSurfaceHostNames("actions");
 
 const hookCrossValidationRows = [
   {
@@ -900,66 +895,36 @@ export function Introduction() {
   return (
     <DocSection id="introduction" eyebrow="Getting Started" title="Introduction">
       <Lead>
-        The <strong>MCP-developer track</strong>. You write your MCP server +
-        hooks (and optionally commands, skills, subagents, memory){" "}
-        <strong>once</strong> with <C>defineConnector(&#123;...&#125;)</C>, then
-        deploy across every detected agent platform under your{" "}
-        <strong>branded MCP package</strong>. agent-connector is the framework
-        underneath; your users should see <C>npx @acme/acme-db-mcp install</C>, not a
-        foreground framework brand. You get per-MCP and per-tool token counts
-        for <strong>your own wrapped server</strong>.
+        Define your MCP server once. Agent Connector translates that definition into each host’s
+        settings and gives your users one command to install it.
       </Lead>
-
+      <CodeBlock code={S.installSnippet} language="bash" filename="terminal" />
+      <H3 id="two-pillars">Build your first integration</H3>
+      <Steps>
+        <Steps.Item title="Start with a working server" noAnchor>
+          Use your existing MCP server or <Link to="/docs/guides/first-mcp-server">build a small one</Link>.
+          Check that it lists its tools before you connect a host.
+        </Steps.Item>
+        <Steps.Item title="Describe the connector" noAnchor>
+          Add <Link to="/docs/dev/define-connector"><C>defineConnector</C></Link> to your package.
+          Choose a transport, then add the hooks or skills your users need.
+        </Steps.Item>
+        <Steps.Item title="Preview and install" noAnchor>
+          Follow the <Link to="/docs/dev/quick-start">quick start</Link> to review the installation plan.
+          When it works locally, <Link to="/docs/dev/embed-cli">ship your own CLI</Link> so people can run
+          {" "}<C>npx @acme/acme-db-mcp install</C>.
+        </Steps.Item>
+      </Steps>
+      <H3 id="developer-coverage">Check host support</H3>
       <P>
-        Just <strong>use</strong> agent hosts and have <strong>not</strong>{" "}
-        authored a connector?{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user">
-          See the agent user track →
-        </Link>{" "}
-        (one connector-free command — no <C>defineConnector</C>, no install).
+        The <Link to="/coverage">coverage matrix</Link> compares {featuredPlatforms.length} featured agent hosts.
+        The installer targets detected hosts or the ones you select. Each adapter writes its native configuration.
       </P>
-
-      <Callout title="The one accuracy-critical line between the tracks" tone="warn">
-        &quot;See what <em>your</em> tools cost&quot; (per-MCP / per-tool, from
-        your own wrapped server&apos;s serve proxy) is never the same as
-        &quot;see what the MCPs you use cost&quot; (only available as
-        whole-conversation host totals). The connector-free{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user/usage#per-mcp-vs-host">
-          <C>usage</C> path
-        </Link>{" "}
-        cannot itemize per MCP server or tool — the canonical explanation covers
-        why and which track gives you per-tool numbers.
+      <Callout title="Measure usage">
+        <Link to="/docs/dev/telemetry-overview">Connector telemetry</Link> records per-tool counts
+        for your wrapped stdio server. For whole conversations, see the{" "}
+        <Link to="/docs/user/usage#per-mcp-vs-host">local usage guide</Link>.
       </Callout>
-
-      <H3 id="two-pillars">Two pillars</H3>
-      <List>
-        <LI>
-          <strong>Single-API multi-platform deployment.</strong> One declarative
-          + programmatic <C>defineConnector(&#123;...&#125;)</C> → per-platform
-          adapters render it into each host&apos;s native MCP registration, hook
-          config, and content files; your branded package&apos;s CLI
-          installs/syncs/uninstalls every <strong>detected</strong> host.
-        </LI>
-        <LI>
-          <strong>Default per-MCP token telemetry for your own server.</strong>{" "}
-          Platform-independent, local-first, privacy-preserving (aggregate
-          counts, never content). On by default for the stdio server your
-          connector wraps.
-        </LI>
-      </List>
-
-      <P>
-        It generalizes context-mode&apos;s proven adapter layer into a reusable
-        framework: where context-mode hardcoded the served identity, here the MCP
-        package metadata (<C>package.json</C> <C>name</C>, <C>bin</C>, and{" "}
-        <C>mcpName</C>) becomes the source of truth. Public guides focus on{" "}
-        <strong>{publicCoverageCount} production-relevant agent hosts</strong>:
-        every closed-source flagship and every major vendor&apos;s agent,
-        whatever its star count, plus independent open-source projects above the
-        listing floor. Install still targets only the hosts detected on your
-        machine or the targets you name.
-        It is Windows-first (no symlinks, no POSIX-only assumptions).
-      </P>
     </DocSection>
   );
 }
@@ -968,75 +933,23 @@ export function McpBeginnerGuide() {
   return (
     <DocSection id="mcp-beginner" eyebrow="Guides" title="Agent-connector beginner guide">
       <Lead>
-        This page is for developers who are new to agent-connector and need the
-        MCP concepts underneath it. Start with the protocol roles, then learn
-        how agent-connector maps servers, hooks, HUD/statusline, actions,
-        commands, skills, subagents, and memory into the host CLIs you target.
+        If you’re new to agent-connector, start with the MCP concepts underneath it.
+        Follow one tool call from an agent host to your server, then build your own.
       </Lead>
-
-      <Callout title="What MCP is">
-        MCP is a standard way for an agent host to talk to external capability
-        providers. Your server exposes tools, resources, or prompts; the host
-        decides when to show them to the model and when a user must approve a
-        call. The protocol is the boundary between those two sides.
-      </Callout>
-
+      <div className="dc-tasks">
+        <Link to="/docs/guides/first-mcp-server">
+          <strong>Build a server</strong>Write and test your first tool.
+        </Link>
+        <Link to="/docs/guides/connect-first-host">
+          <strong>Connect a host</strong>Run a tool from your agent.
+        </Link>
+      </div>
+      <H3 id="mcp-architecture-map">Architecture map: who owns what?</H3>
       <P>
-        For the canonical protocol reference, keep the{" "}
-        <a
-          className="underline hover:text-foreground"
-          href="https://modelcontextprotocol.io/introduction"
-          rel="noreferrer"
-          target="_blank"
-        >
-          official MCP docs
-        </a>{" "}
-        open while you build. This page is the short practical path for a first
-        implementation.
+        The Model Context Protocol (MCP) lets an agent host discover tools, resources
+        and prompts on a server. The model can request a tool, the host handles approval,
+        and your server checks the input before it reads or changes data.
       </P>
-
-      <Callout title="Reference refresh: current MCP docs">
-        This guide was refreshed against the official MCP docs for protocol
-        version <C>2025-11-25</C> and the npm-published{" "}
-        <C>@modelcontextprotocol/sdk</C> <C>1.29.0</C>. For current protocol
-        details, keep the{" "}
-        <a
-          className="underline hover:text-foreground"
-          href="https://modelcontextprotocol.io/specification/latest/server/tools"
-          rel="noreferrer"
-          target="_blank"
-        >
-          tools spec
-        </a>
-        ,{" "}
-        <a
-          className="underline hover:text-foreground"
-          href="https://modelcontextprotocol.io/specification/latest/basic/transports"
-          rel="noreferrer"
-          target="_blank"
-        >
-          transports spec
-        </a>
-        , and{" "}
-        <a
-          className="underline hover:text-foreground"
-          href="https://modelcontextprotocol.io/docs/tools/inspector"
-          rel="noreferrer"
-          target="_blank"
-        >
-          MCP Inspector
-        </a>{" "}
-        open while you build.
-      </Callout>
-
-      <Callout title="What this Guides track teaches">
-        The Guides track is the concept bridge. It explains MCP basics, the
-        agent-connector distribution layer, and what each connector surface does
-        inside a host CLI: what the model can call, what the host triggers, what
-        the user invokes, what the host UI renders, and what files the host
-        loads as standing context.
-      </Callout>
-
       <figure className="not-prose mt-8 overflow-hidden rounded-xl border border-border bg-card/40">
         <img
           src="/docs/mcp-beginner-architecture.svg"
@@ -1051,14 +964,20 @@ export function McpBeginnerGuide() {
         </figcaption>
       </figure>
 
-      <H3 id="mcp-architecture-map">Architecture map: who owns what?</H3>
-      <P>
-        Beginners often confuse the model, the host, and the MCP server. Keep
-        them separate. The model decides whether a capability is useful, the host
-        mediates approval and sends protocol messages, and your server validates
-        input before touching your app, database, or files.
-      </P>
       <CodeBlock code={mcp101ArchitectureFlow} language="text" filename="mcp-flow.txt" />
+
+      <details className="dc-references">
+        <summary>Protocol references and SDK version</summary>
+        <P>
+          These examples use MCP <C>2025-11-25</C> and <C>@modelcontextprotocol/sdk</C> <C>1.29.0</C>.
+          See the <a href="https://modelcontextprotocol.io/introduction">official MCP docs</a> for{" "}
+          <a href="https://modelcontextprotocol.io/specification/latest/server/tools">tools</a> and{" "}
+          <a href="https://modelcontextprotocol.io/specification/latest/basic/transports">transports</a>.
+          Use <a href="https://modelcontextprotocol.io/docs/tools/inspector">MCP Inspector</a> to test your server.
+          For host-specific features, see{" "}
+          <Link to="/docs/guides/first-connector-surfaces">what each connector surface does</Link>.
+        </P>
+      </details>
 
       <H3 id="mcp-terms">1. Learn the nouns before writing code</H3>
       <DocsTable>
@@ -1594,15 +1513,12 @@ export function PublishMcpServerGuide() {
     <DocSection
       id="publish-mcp-server"
       eyebrow="Guides"
-      title="Publish an MCP server so users install it in Claude Code, Cursor, Codex and every other agent host with one command"
+      title="Publish an MCP server"
     >
       <Lead>
-        You have an MCP server. This page is the publisher side of distribution:
-        how to ship it so that a developer who wants it in Claude Code, Codex,
-        Cursor, GitHub Copilot, Gemini CLI, Devin Desktop, Zed or any of the other{" "}
-        {platformCount} supported agent hosts runs one command, and how
-        agent-connector renders each host&apos;s native config, hooks, skills
-        and plugin bundle from a single declaration.
+        Ship one install command for Claude Code, Codex, Cursor and other agent hosts.
+        Declare your server once and let agent-connector generate each host’s
+        configuration, hooks, skills and plugin bundle.
       </Lead>
 
       <H3 id="publish-what-users-run">What your users run</H3>
@@ -1764,7 +1680,7 @@ export function UcpMcpServerGuide() {
     <DocSection
       id="ucp-mcp-server"
       eyebrow="Guides"
-      title="Tutorial: ship a UCP-compliant commerce MCP server to every agent host with one command"
+      title="Publish a commerce MCP server with UCP"
     >
       <Lead>
         In this tutorial you wrap a Universal Commerce Protocol (UCP) MCP server
@@ -2751,8 +2667,8 @@ export function ConnectorConceptsGuide() {
 }
 
 export function AgentArchitecturesGuide() {
-  const byId = new Map<string, (typeof publicCapabilityProfiles)[number]>(
-    publicCapabilityProfiles.map((p) => [p.id, p]),
+  const byId = new Map<string, (typeof featuredProfiles)[number]>(
+    featuredProfiles.map((p) => [p.id, p]),
   );
 
   return (
@@ -2786,7 +2702,7 @@ export function AgentArchitecturesGuide() {
       </div>
 
       <div className="not-prose mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {publicCoveragePlatforms.map((platform) => {
+        {featuredPlatforms.map((platform) => {
           const profile = byId.get(platform.id);
           const paradigm = paradigms.find((p) => p.id === platform.paradigm)!;
           const factors = formFactorShortLabels(platform.id).join(" + ");
@@ -3359,7 +3275,7 @@ export function HudStatuslineGuide() {
       <P>
         Public coverage metadata currently marks statusline support in{" "}
         <strong>
-          {statuslineHostNames.length} / {publicCapabilityProfiles.length}
+          {statuslineHostNames.length} / {featuredProfiles.length}
         </strong>{" "}
         production-relevant adapters:
       </P>
@@ -3610,7 +3526,7 @@ export function ActionsGuide() {
       <P>
         Public coverage metadata currently marks action affordance support in{" "}
         <strong>
-          {actionHostNames.length} / {publicCapabilityProfiles.length}
+          {actionHostNames.length} / {featuredProfiles.length}
         </strong>{" "}
         production-relevant adapters:
       </P>
@@ -3959,62 +3875,21 @@ export function QuickStart() {
   return (
     <DocSection id="quick-start" eyebrow="Getting Started" title="Quick start">
       <Lead>
-        The <strong>MCP developer</strong> deploying their own MCP everywhere —
-        three steps: depend on agent-connector, declare your connector with{" "}
-        <C>defineConnector</C>, then ship a branded CLI/package. During
-        development you can still run the framework command from the project as
-        a fallback.
+        Add Agent Connector to a working MCP package, preview the settings it will write
+        and ship an installer under your own package name.
       </Lead>
-
-      <Callout title="Just want to see the usage of the CLIs you already use?" tone="note">
-        No <C>defineConnector</C>, no config file, no install. If you simply want
-        to know how many tokens your agent hosts are burning, that is the{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user">
-          agent user track
-        </Link>{" "}
-        — one connector-free command that reads their own session logs
-        read-only.
+      <Callout title="Need a server first?">
+        Follow the <Link to="/docs/guides/first-mcp-server">first server tutorial</Link> or
+        try <C>examples/acme-db/acme-db-mcp-server.mjs</C> from the repository.
       </Callout>
-
-      <Callout title="Don't have an MCP server yet?" tone="note">
-        agent-connector <strong>deploys</strong> an MCP server you already have —
-        it doesn&apos;t write one for you, so step 0 is having a server file. The{" "}
-        <a
-          className="underline hover:text-foreground"
-          href="https://modelcontextprotocol.io/quickstart/server"
-          target="_blank"
-          rel="noreferrer"
-        >
-          official MCP SDK quickstart
-        </a>{" "}
-        is the fastest on-ramp, and{" "}
-        <C>examples/acme-db/acme-db-mcp-server.mjs</C> in this repo is a
-        self-contained stub you can copy. Once you have a server file, point the
-        connector&apos;s <C>server</C> at it (next step).
-      </Callout>
-
-      <P>
-        Add the dependency and create an{" "}
-        <C>agent-connector.config.&#123;mjs,js,json&#125;</C> at your project root
-        (found by walking up from the project dir, or pass{" "}
-        <C>--connector &lt;path&gt;</C>):
-      </P>
+      <H3 id="quick-commands">Install and preview</H3>
+      <P>Run these commands from the project root. Replace <C>acme-db</C> with your CLI name.
+        Review the dry run before installing.</P>
       <CodeBlock code={S.quickStartSnippet} language="bash" filename="terminal" />
+      <H3 id="quick-config">Define the server</H3>
       <P>
-        The config below is the canonical example — see{" "}
-        <Link className="underline hover:text-foreground" to="/docs/dev/define-connector">
-          defineConnector
-        </Link>{" "}
-        for the full field reference. Every command is idempotent, reversible,
-        and <C>--dry-run</C>-able. <C>install</C> targets the hosts{" "}
-        <strong>detected</strong> on your machine (or an explicit{" "}
-        <C>--targets</C> list), intersected with the adapter registry. The{" "}
-        <C>server</C> below points at a published package
-        (<C>command: &quot;npx&quot;</C> + <C>args: [&quot;-y&quot;, &quot;@acme/acme-db-mcp&quot;]</C>);
-        while you&apos;re still developing, the same field can be{" "}
-        <C>command: &quot;node&quot;</C> + a local server-file path (the{" "}
-        <C>acme-db-mcp-server.mjs</C> stub above) — then switch to the{" "}
-        <C>npx</C>-plus-package shape once you publish.
+        Create <C>agent-connector.config.mjs</C> in the package root. Replace the example npm package with
+        your published server. For local development, use an <Link to="/docs/dev/define-connector#define-example">absolute server path</Link>.
       </P>
       <CodeBlock
         code={S.defineConnectorSnippet}
@@ -4128,27 +4003,28 @@ export function DefineConnector() {
   return (
     <DocSection id="define-connector" eyebrow="Core API" title="defineConnector">
       <Lead>
-        <C>defineConnector(config: ConnectorConfig): ResolvedConnector</C> — the
-        public, write-once surface. It validates eagerly and{" "}
-        <strong>throws <C>ConnectorConfigError</C></strong> on any violation,
-        returning a fully-defaulted <C>ResolvedConnector</C> that adapters and
-        the CLI consume.
+        Validate a connector definition and return a <C>ResolvedConnector</C> with defaults
+        applied. Invalid input throws a <C>ConnectorConfigError</C> before any host settings change.
       </Lead>
+      <H3 id="define-example">Minimal example</H3>
+      <CodeBlock filename="agent-connector.config.mjs" language="ts" code={`import { defineConnector } from "@ken-jo/agent-connector/sdk";
+import { fileURLToPath } from "node:url";
 
+export default defineConnector({
+  id: "project-tools",
+  server: {
+    transport: "stdio",
+    command: "node",
+    args: [fileURLToPath(new URL("./server.mjs", import.meta.url))],
+  },
+});`} />
       <P>
-        The typed per-surface identity helpers and host-capability introspection
-        live at the consolidated <C>@ken-jo/agent-connector/sdk</C> subpath:{" "}
-        <C>defineStatusline</C>, <C>defineAction</C>, <C>defineHook</C>,{" "}
-        <C>defineCommand</C>, <C>defineSkill</C>, <C>defineSubagent</C>,{" "}
-        <C>defineMemory</C>, <C>defineConfigPatch</C>, <C>defineNativeHook</C>,
-        plus <C>hostsSupporting</C> / <C>capabilitiesOf</C> /{" "}
-        <C>surfaceSupport</C>. The root <C>@ken-jo/agent-connector</C> export is
-        unchanged for backward compatibility — these helpers are also
-        re-exported from root.
+        Put this file beside your MCP server. The absolute path lets hosts start
+        the server from any working directory. See the <Link to="/docs/dev/sdk">SDK overview</Link>{" "}
+        for typed helpers and host capabilities.
       </P>
-
       <H3 id="connector-config">ConnectorConfig</H3>
-      <FieldTable rows={connectorConfigFields} />
+      <FieldTable rows={connectorConfigFields} prefix="connectorConfig" />
 
       <H3 id="validation-rules">Top-level validation rules</H3>
       <List>
@@ -4179,7 +4055,7 @@ export function DefineConnector() {
         is fully defaulted. <C>commands</C> / <C>skills</C> / <C>subagents</C> /{" "}
         <C>memory</C> are normalized to <C>[]</C> when none.
       </P>
-      <FieldTable rows={resolvedConnectorFields} />
+      <FieldTable rows={resolvedConnectorFields} prefix="resolvedConnector" />
 
       <H3 id="platform-override">PlatformOverride (escape hatch)</H3>
       <P>
@@ -4187,7 +4063,7 @@ export function DefineConnector() {
         reach platform-exclusive features the core doesn&apos;t model — a thin
         universal core with a fat per-adapter tail.
       </P>
-      <FieldTable rows={platformOverrideFields} />
+      <FieldTable rows={platformOverrideFields} prefix="platformOverride" />
       <CodeBlock
         code={S.platformOverrideSnippet}
         language="ts"
@@ -4206,7 +4082,7 @@ export function DefineConnector() {
         <C>statusLine</C> is reserved for the first-class <C>statusline</C>{" "}
         surface instead of raw configPatch.
       </P>
-      <FieldTable rows={configPatchFields} />
+      <FieldTable rows={configPatchFields} prefix="configPatch" />
       <CodeBlock
         code={S.configPatchSnippet}
         language="ts"
@@ -4245,7 +4121,7 @@ export function ServerSection() {
       </Lead>
 
       <CodeBlock code={S.serverDefSnippet} language="ts" filename="ServerDef" />
-      <FieldTable rows={serverDefFields} />
+      <FieldTable rows={serverDefFields} prefix="serverDef" />
 
       <H3 id="transports">Transports &amp; dialects</H3>
       <P>
@@ -4363,7 +4239,7 @@ export function HooksSection() {
         <strong>drops fields the host can&apos;t honor</strong>, reporting the
         degradation.
       </P>
-      <FieldTable rows={hookResponseFields} />
+      <FieldTable rows={hookResponseFields} prefix="hookResponse" />
 
       <H4>Decision semantics</H4>
       <DocsTable>
@@ -4515,15 +4391,15 @@ export function SurfacesSection() {
 
       <H3 id="command-def">CommandDef</H3>
       <P>A slash command.</P>
-      <FieldTable rows={commandDefFields} />
+      <FieldTable rows={commandDefFields} prefix="commandDef" />
 
       <H3 id="skill-def">SkillDef</H3>
       <P>An Agent Skill (folder + SKILL.md, Agent Skills open standard).</P>
-      <FieldTable rows={skillDefFields} />
+      <FieldTable rows={skillDefFields} prefix="skillDef" />
 
       <H3 id="subagent-def">SubagentDef</H3>
       <P>A named subagent (system-prompt + tool/model scoping).</P>
-      <FieldTable rows={subagentDefFields} />
+      <FieldTable rows={subagentDefFields} prefix="subagentDef" />
 
       <CodeBlock
         code={S.commandSnippet}
@@ -4539,7 +4415,7 @@ export function SurfacesSection() {
         <strong>shared and user-authored</strong> — agent-connector never touches
         bytes outside its own marker pair.
       </P>
-      <FieldTable rows={memoryDefFields} />
+      <FieldTable rows={memoryDefFields} prefix="memoryDef" />
       <CodeBlock
         code={S.memorySnippet}
         language="ts"
@@ -4730,39 +4606,21 @@ export function UserOverview() {
       title="Manage your agents"
     >
       <Lead>
-        Inspect your local tools, manage access to API keys or check token usage.
-        You can do all three without writing a connector.
+        See which tools are connected, store API keys privately and check token usage.
+        All three workflows run on your computer.
       </Lead>
-      <P>
-        Open <Link className="underline" to="/docs/user/manager">Harness Manager</Link>{" "}
-        to compare MCP registrations, skills and hooks across hosts. Use{" "}
-        <Link className="underline" to="/docs/user/vault">Agent Vault</Link>{" "}
-        for local key entry and one-time search approvals. Both guides cover npm and source builds.
-      </P>
-      <P>
-        For token totals, start with the command below. See{" "}
-        <Link className="underline" to="/docs/user/usage">Reports &amp; leaderboards</Link>{" "}
-        for grouping and export options, or{" "}
-        <Link className="underline" to="/docs/user/coverage-confidence">Coverage &amp; confidence</Link>{" "}
-        for supported logs, estimates and cache requirements.
-      </P>
-
-      {/* The qs-user anchor id is load-bearing: the legacy
-          /docs/quick-start#qs-user deep link redirects here and scrolls to it. */}
-      <H3 id="qs-user">Run it — zero setup</H3>
-      <P>
-        No <C>defineConnector</C>, no config file, no install. If you simply want
-        to know how many tokens your agent hosts are burning, run one command and
-        agent-connector reads their own session logs read-only:
-      </P>
+      <H3 id="user-workflows">Choose a task</H3>
+      <div className="dc-tasks">
+        <Link to="/docs/user/manager"><strong>Harness Manager</strong>Compare hosts and change MCP settings.</Link>
+        <Link to="/docs/user/vault"><strong>Agent Vault</strong>Save a key and share its alias with a session.</Link>
+      </div>
+      <H3 id="qs-user">Check token usage</H3>
+      <P>Run this command in a terminal with Node.js and npm. It reads local session logs and
+        groups totals by host.</P>
       <CodeBlock code={S.usageQuickStartSnippet} language="bash" filename="terminal" />
-      <Callout title="What this can and cannot show" tone="warn">
-        <C>usage</C> reports <strong>whole-conversation totals</strong>, not
-        per-MCP / per-tool cost — see the{" "}
-        <Link className="underline hover:text-foreground" to="/docs/user/usage#per-mcp-vs-host">
-          canonical per-MCP vs host-scan explanation
-        </Link>{" "}
-        for why, and which track gives you per-tool numbers.
+      <Callout title="Reading the report">
+        Totals cover whole conversations. See <Link to="/docs/user/usage#per-mcp-vs-host">how usage is counted</Link>{" "}
+        and <Link to="/docs/user/coverage-confidence">which sources are estimates</Link>.
       </Callout>
     </DocSection>
   );
@@ -4893,18 +4751,19 @@ export function VaultGuide() {
       </Lead>
       <LocalSetup page="vault" />
       <H3 id="vault-private-entry">Save a key privately</H3>
-      <P>
-        Choose <strong>Add key</strong>, pick a service and give the key a
-        shareable alias. Enter the value only in the masked local field. Keep
-        keys out of chat, MCP arguments and host configuration. Generic entries
-        support storage and alias discovery. Brave Search also supports approved
-        web searches.
-      </P>
-      <P>
-        Vault uses macOS Keychain, Linux Secret Service or Windows Credential
-        Manager. If the native store is unavailable, restore access before
-        saving. A successful save confirms local storage only.
-      </P>
+      <Steps>
+        <Steps.Item title="Choose a service" noAnchor>
+          Select <strong>Add key</strong>. Use <strong>Storage only</strong> for private storage and alias
+          discovery, or <strong>Brave Search</strong> for one-time search approvals.
+        </Steps.Item>
+        <Steps.Item title="Name the key" noAnchor>
+          Pick an alias that you can share, such as <C>work-search</C>. Enter the value only in the masked key field.
+        </Steps.Item>
+        <Steps.Item title="Save on this computer" noAnchor>
+          Vault stores the value in macOS Keychain, Linux Secret Service or Windows Credential Manager.
+          A private save leaves the alias hidden from agents.
+        </Steps.Item>
+      </Steps>
       <H3 id="vault-details">Manage details and reuse a key</H3>
       <P>
         Open <strong>Manage → Edit details</strong> to add a key type, tags, scopes or expiry date.
@@ -5092,7 +4951,7 @@ export function TelemetryOverview() {
       <CodeBlock code={S.serveSnippet} language="bash" filename="wrapped MCP entry" />
 
       <H3 id="telemetry-config">TelemetryConfig</H3>
-      <FieldTable rows={telemetryConfigFields} />
+      <FieldTable rows={telemetryConfigFields} prefix="telemetryConfig" />
       <CodeBlock
         code={S.telemetrySnippet}
         language="ts"
@@ -5839,11 +5698,8 @@ export function PlatformsSection() {
   return (
     <DocSection id="platforms" eyebrow="Reference" title="Platforms">
       <Lead>
-        <C>PlatformId</C> is a closed union with one adapter registry entry per
-        platform — the internal full registry currently has{" "}
-        <strong>{platformCount}</strong> hosts, grouped by hook paradigm (the
-        deepest cross-platform divergence). Public coverage pages intentionally
-        hide open-source hosts below the star threshold.
+        Find the <C>PlatformId</C>, config path and hook support for each of
+        the <strong>{featuredPlatforms.length} featured agent hosts</strong>.
       </Lead>
       <P>
         Prefer a visual, filterable view?{" "}
@@ -5920,9 +5776,8 @@ export function PlatformsSection() {
       </Callout>
       <H3 id="generated-capability-snapshot">Generated capability snapshot</H3>
       <P>
-        The support counts below are generated from the adapter registry before
-        the site builds. They describe what agent-connector wires today; the
-        host-native gap/provenance notes stay separate on the coverage matrix.
+        These counts show how many featured hosts support each feature through
+        agent-connector. Open the coverage matrix for verification details.
       </P>
       <DocsTable>
         <thead>
@@ -5936,7 +5791,7 @@ export function PlatformsSection() {
             <tr key={row.key}>
               <Td className="whitespace-nowrap font-medium">{row.label}</Td>
               <Td className="text-muted-foreground">
-                <Code>{row.count}</Code> / <Code>{adapterCapabilityCount}</Code>
+                <Code>{row.count}</Code> / <Code>{featuredProfiles.length}</Code>
               </Td>
             </tr>
           ))}

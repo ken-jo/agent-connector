@@ -956,8 +956,7 @@ export const promotedFrontierOssIds = new Set<string>([
 ]);
 
 /**
- * Per-host BRAND COLOR — the host's recognizable primary color, used to tint the
- * host NAME on the landing coverage marquee (CoverageMarquee.tsx). One hex per
+ * Per-host brand colors tint the icon tiles in CoverageWall. One hex per
  * platform id (registry-covered and drift-guarded — every platform id must have
  * exactly one entry, see tests/docs/platform-drift.test.ts).
  *

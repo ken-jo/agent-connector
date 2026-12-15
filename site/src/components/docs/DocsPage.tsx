@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { DocsLayout } from "./DocsLayout";
 import { sectionRegistry } from "./DocsContent";
 import {
@@ -18,6 +18,7 @@ import { DEFAULT_DESCRIPTION, setMetaDescription } from "./meta";
  * section — the track home — so the page is never blank.
  */
 export function DocsPage({ track }: { track: TrackId }) {
+  const { hash, key } = useLocation();
   const { section } = useParams<{ section?: string }>();
 
   // A :section param outside this track's id set is a 404-in-docs.
@@ -47,8 +48,7 @@ export function DocsPage({ track }: { track: TrackId }) {
 
     // Wait a frame so the new section's content is in the DOM before scrolling.
     const id = window.requestAnimationFrame(() => {
-      const hash = window.location.hash.replace(/^#/, "");
-      const target = hash && document.getElementById(hash);
+      const target = hash && document.getElementById(hash.slice(1));
       if (target) {
         target.scrollIntoView({ block: "start" });
       } else {
@@ -56,7 +56,7 @@ export function DocsPage({ track }: { track: TrackId }) {
       }
     });
     return () => window.cancelAnimationFrame(id);
-  }, [activeSection, unknownSection]);
+  }, [activeSection, unknownSection, hash, key]);
 
   if (unknownSection) {
     return <SectionNotFound section={section!} track={track} />;

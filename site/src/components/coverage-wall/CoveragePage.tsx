@@ -2,6 +2,7 @@ import { featuredPlatforms, surfaceCounts } from "@/featured-hosts";
 import * as React from "react";
 import { Link } from "react-router-dom";
 
+import { SurfaceIcon } from "./SurfaceIcon";
 import { Nav } from "@/components/sections/Nav";
 import { Footer } from "@/components/sections/Footer";
 import { SkipLink } from "@/components/ui/skip-link";
@@ -81,7 +82,8 @@ export function CoveragePage() {
                 className="rounded-lg border border-border bg-card/45 px-3 py-2 text-center"
                 title={`${surface.label}: ${surface.count} public hosts are wired by agent-connector`}
               >
-                <div className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                <div className="flex items-center justify-center gap-2 font-mono text-lg font-semibold tabular-nums text-foreground">
+                  <SurfaceIcon name={surface.key} size={16} />
                   {surface.count}
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[10px] uppercase tracking-wide text-muted-foreground">

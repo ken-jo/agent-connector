@@ -1,3 +1,5 @@
+import { Callout as MintCallout } from "@mintlify/components";
+import { Info, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -29,7 +31,6 @@ function HeadingAnchor({ id }: { id: string }) {
 /** A top-level docs section wrapper with a scroll anchor + heading. */
 export function DocSection({
   id,
-  eyebrow,
   title,
   children,
 }: {
@@ -39,19 +40,9 @@ export function DocSection({
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-24 border-b border-border/60 pb-14">
-      {eyebrow ? (
-        <p className="mb-2 font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-          {eyebrow}
-        </p>
-      ) : null}
-      <h2 className="group flex scroll-mt-24 items-center text-2xl font-bold tracking-tight sm:text-3xl">
-        <a href={`#${id}`} className="hover:underline">
-          {title}
-        </a>
-        <HeadingAnchor id={id} />
-      </h2>
-      <div className="mt-5">{children}</div>
+    <section id={id} className="dc-section">
+      <h1>{title}</h1>
+      <div className="dc-body">{children}</div>
     </section>
   );
 }
@@ -111,7 +102,7 @@ export function H4({
 
 export function Lead({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
+    <p className="dc-lead">
       {children}
     </p>
   );
@@ -163,19 +154,10 @@ export function Callout({
   title?: string;
   children: React.ReactNode;
 }) {
-  return (
-    <div
-      className={cn(
-        "my-6 rounded-xl border px-4 py-3 text-sm leading-relaxed",
-        tone === "warn"
-          ? "border-amber-500/30 bg-amber-500/5 text-foreground/90"
-          : "border-border bg-muted/40 text-foreground/90",
-      )}
-    >
-      {title ? (
-        <p className="mb-1 font-semibold text-foreground">{title}</p>
-      ) : null}
-      {children}
-    </div>
-  );
+  const warn = tone === "warn";
+  return <MintCallout title={title} variant={warn ? "warning" : "note"}
+    icon={warn ? <TriangleAlert size={18}/> : <Info size={18}/>}
+    className={warn ? "dc-callout dc-warning" : "dc-callout"}>
+    {children}
+  </MintCallout>;
 }

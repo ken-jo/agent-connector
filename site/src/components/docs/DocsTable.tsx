@@ -1,4 +1,4 @@
-import { Badge } from "@/components/ui/badge";
+import { Property } from "@mintlify/components";
 import { cn } from "@/lib/utils";
 import type { FieldRow } from "./docs-data";
 
@@ -67,46 +67,21 @@ export function Code({ children }: { children: React.ReactNode }) {
 /* Field table — name / type / default / notes                        */
 /* ------------------------------------------------------------------ */
 
-export function FieldTable({ rows }: { rows: FieldRow[] }) {
-  return (
-    <DocsTable>
-      <thead>
-        <tr>
-          <Th>Field</Th>
-          <Th>Type</Th>
-          <Th>Default</Th>
-          <Th>Notes</Th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.name}>
-            <Td className="whitespace-nowrap">
-              <span className="inline-flex items-center gap-2">
-                <code className="font-mono text-[0.82rem] font-medium text-foreground">
-                  {r.name}
-                </code>
-                {r.required ? (
-                  <Badge variant="muted" className="px-1.5 py-0 text-[0.6rem]">
-                    required
-                  </Badge>
-                ) : null}
-              </span>
-            </Td>
-            <Td>
-              <Code>{r.type}</Code>
-            </Td>
-            <Td className="whitespace-nowrap">
-              {r.default ? (
-                <Code>{r.default}</Code>
-              ) : (
-                <span className="text-muted-foreground">—</span>
-              )}
-            </Td>
-            <Td className="text-muted-foreground">{r.notes}</Td>
-          </tr>
-        ))}
-      </tbody>
-    </DocsTable>
-  );
+export function FieldTable({ rows, prefix }: { rows: FieldRow[]; prefix: string }) {
+  return <div className="dc-fields">
+    {rows.map(row => <Property
+      key={row.name}
+      id={prefix + "-" + row.name.replace(/[^a-zA-Z0-9_-]+/g, "-")}
+      name={row.name}
+      type={row.type}
+      className="dc-field"
+      required={row.required}
+      navigateToHeaderAriaLabel={"Link to " + row.name}
+    >
+      {row.notes.split(/(`[^`]+`)/g).map((part, i) =>
+        i % 2 ? <code key={i}>{part.slice(1, -1)}</code> : part
+      )}
+      {row.default && <div className="dc-default">Default <code>{row.default}</code></div>}
+    </Property>)}
+  </div>;
 }

@@ -273,11 +273,11 @@ export const legacyHashRedirects: Record<string, string> = {
 /** Per-section <meta name="description"> copy (for /docs/<track>/:section deep links). */
 export const sectionDescription: Record<string, string> = {
   introduction:
-    "The MCP-developer track. Write your MCP server + hooks once with defineConnector, ship a branded MCP package/bin, and deploy natively across 48 agent hosts with default local-first per-tool telemetry for your own wrapped server. Agent users author nothing — their connector-free `agent-connector usage` track is separate.",
+    "Build your first connector with defineConnector, package your MCP server and hooks, and track local tool usage across agent hosts.",
   "mcp-beginner":
     "A beginner guide for developers new to agent-connector: MCP architecture and protocol terms, how agent-connector maps servers, hooks, HUD/statusline, actions, commands, skills, subagents, and memory into host CLIs, plus first-host verification and safety checks.",
   "publish-mcp-server":
-    "How to publish an MCP server so its users install it into Claude Code, Codex, Cursor, Copilot, Gemini CLI, Devin Desktop, Zed and the rest of 48 agent hosts with one command: add @ken-jo/agent-connector, declare the server once with defineConnector(), ship a branded bin, and let the CLI render each host's native config, hooks, skills and plugin bundle.",
+    "Publish an MCP server with a single install command. Use defineConnector to generate native configuration, hooks, skills and plugin bundles for your users.",
   "ucp-mcp-server":
     "Hands-on tutorial: wrap a UCP-compliant MCP server (Universal Commerce Protocol — here Shopify's public Global Catalog endpoint) in an agent-connector package and install it into Claude Code, Codex, Cursor, Gemini CLI, Devin Desktop, Zed and every other detected agent host with one command. Six steps with the exact files, commands and the output you should see.",
   "beginner-demo-lab":

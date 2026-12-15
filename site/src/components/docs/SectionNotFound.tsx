@@ -1,13 +1,12 @@
 import { Link } from "react-router-dom";
-import { Nav } from "@/components/sections/Nav";
-import { Footer } from "@/components/sections/Footer";
+import { DocsNav } from "./DocsNav";
 import { Button } from "@/components/ui/button";
 import { sectionPath, trackIds, tracks, type TrackId } from "./docs-data";
 
 /**
  * "Section not found" — shown when /docs/:legacySection or
  * /docs/<track>/:section references an unknown id. Keeps the docs chrome
- * (nav + footer) and offers all tracks' real section lists as a recovery
+ * and offers all tracks' real section lists as a recovery
  * path instead of a hard bounce to the home page. `track` scopes the message
  * when the miss happened inside a track route.
  */
@@ -19,9 +18,9 @@ export function SectionNotFound({
   track?: TrackId;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <Nav />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-20">
+    <div className="dc">
+      <DocsNav track={track}/>
+      <main id="docs-content" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-6 py-20">
         <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
           Docs
         </p>
@@ -41,7 +40,7 @@ export function SectionNotFound({
           {trackIds.map((t) => (
             <div key={t}>
               <p className="mb-3 text-sm font-semibold text-foreground">
-                <span aria-hidden>{tracks[t].glyph}</span> {tracks[t].label}
+                {tracks[t].label}
               </p>
               <div className="space-y-6">
                 {tracks[t].groups.map((group) => (
@@ -74,7 +73,6 @@ export function SectionNotFound({
           </Button>
         </div>
       </main>
-      <Footer />
     </div>
   );
 }

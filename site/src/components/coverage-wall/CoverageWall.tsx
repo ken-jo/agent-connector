@@ -2,13 +2,16 @@ import { additionalPlatforms, featuredPlatforms, surfaceCounts } from "@/feature
 import { localFeatures } from "@/adapter-capabilities.generated";
 import { manualSkillImport } from "@/platform-data";
 import { useMemo, useState } from "react";
-import { ExternalLink, Github, Search } from "lucide-react";
+import { ArrowUpRight, ExternalLink, Github, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { HostIcon } from "@/components/ui/HostIcon";
+import { SurfaceIcon } from "./SurfaceIcon";
 import { cn } from "@/lib/utils";
 import {
   agentPluginBadge,
   agentPluginStateOf,
+  brandColor,
   byParadigmFamilyName,
   formatStars,
   formFactorsOf,
@@ -34,19 +37,8 @@ import {
   starsForPlatform,
 } from "@/components/coverage-wall/public-coverage";
 
-/**
- * The detailed rank-tier coverage wall, extracted out of the landing into a
- * shared component. It is the full interactive matrix (filter bar + tier-colored
- * cards + GitHub/Guide links + ✦ handler chips) and lives at the `/docs` root
- * (the wide persona-chooser page) — NOT in the narrow dev-docs prose column,
- * where the full-width grid + filter bar would overflow. The landing carries
- * only a lightweight name-chip marquee that links here.
- *
- * It imports only from `@/data` (the dependency-free platform-data layer) and
- * the build-fetched star snapshot, so the docs route chunk owns this weight —
- * the landing never pulls it in. `platform-data.ts` stays dependency-free;
- * this is a React component, not docs-data.
- */
+/** Detailed host cards and filters for /coverage. The landing page shares
+ * the brand marks but leaves the verification and tier data on this route. */
 
 // Both distributions expose a `grok` command. Keep the adapter IDs stable.
 function coverageName({ id, name }: Platform) {
@@ -138,10 +130,7 @@ const chipStates: Record<SurfaceState, { className: string; label: string }> = {
     label: "host supports — agent-connector support coming",
   },
   "host-na": {
-    // Legibly STRUCK, not vanished: was text-muted-foreground/30 (near-invisible,
-    // esp. light mode) — bumped so a non-supported chip (e.g. a struck "Skills")
-    // still reads in BOTH themes while staying clearly crossed out.
-    className: "text-muted-foreground/70 line-through decoration-muted-foreground/70",
+    className: "text-muted-foreground line-through decoration-muted-foreground/80",
     label: "not offered by this agent",
   },
 };
@@ -153,7 +142,9 @@ export function SurfaceLegend() {
         {surfaceChips.map((chip, i) => (
           <span key={chip.key}>
             {i > 0 ? <span className="mx-1.5 opacity-50">·</span> : null}
-            <span className="text-foreground">{chip.abbr}</span>
+            <span className="inline-flex items-center gap-1 align-middle text-foreground">
+              <SurfaceIcon name={chip.key} />{chip.abbr}
+            </span>
             {chip.abbr !== chip.full ? <span> {chip.full}</span> : null}
           </span>
         ))}
@@ -170,11 +161,11 @@ export function SurfaceLegend() {
       </p>
       <p className="mt-1 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-center font-sans text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1 rounded-full border border-foreground/25 bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-foreground">
-          <span aria-hidden="true" className="text-[7px] leading-none opacity-70">✦</span>
+          <SurfaceIcon name="statusline" size={12} />
           Statusline
         </span>
         <span className="inline-flex items-center gap-1 rounded-full border border-foreground/25 bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-foreground">
-          <span aria-hidden="true" className="text-[7px] leading-none opacity-70">✦</span>
+          <SurfaceIcon name="actions" size={12} />
           Actions
         </span>
         <span>
@@ -290,15 +281,17 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
       )}
       title={`${platform.name} (${paradigm.label}) · ${tierTitle} — supports: ${supported}`}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2.5">
         <span
-          className={cn("mt-1.5 size-2 shrink-0 rounded-full", paradigm.dot)}
-          aria-hidden="true"
-        />
-        <span className="min-w-0 break-words text-sm font-semibold leading-snug text-foreground">
+          className="grid size-10 shrink-0 place-items-center rounded-xl border border-border/70"
+          style={{ backgroundColor: `color-mix(in srgb, ${brandColor[platform.id]} 8%, var(--panel))` }}
+        >
+          <HostIcon id={platform.id} className="size-6 text-foreground" />
+        </span>
+        <span className="min-w-0 break-words text-[15px] font-semibold leading-snug text-foreground">
           {coverageName(platform)}
         </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 self-start">
+        <span className="ml-auto flex shrink-0 items-center gap-1">
           {ffShortLabels.map((label) => (
             <span
               key={label}
@@ -322,10 +315,13 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
           ) : null}
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <span className={cn("size-2 shrink-0 rounded-full", paradigm.dot)} title={paradigm.label}>
+          <span className="sr-only">{paradigm.label}</span>
+        </span>
         <span
           className={cn(
-            "rounded border px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase leading-none tracking-wide",
+            "rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase leading-none tracking-wide",
             style.chip,
           )}
         >
@@ -365,24 +361,18 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
           </span>
         ) : null}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-y-1 font-mono text-[10px] leading-none tracking-tight">
-        {surfaceChips.map((chip, i) => {
+      <div className="mt-3 grid grid-cols-6 rounded-lg border border-border/60 bg-background/50 py-2.5">
+        {surfaceChips.map((chip) => {
           const state = surfaceState(platform, chip.key);
           const { className, label } = chipStates[state];
           return (
-            <span key={chip.key} className="flex items-center">
-              {i > 0 ? (
-                <span aria-hidden="true" className="mx-1 text-muted-foreground/40">
-                  ·
-                </span>
-              ) : null}
-              <span title={`${chip.full}: ${label}`} className={className}>
-                {chip.abbr}
-                <span className="sr-only">
-                  {" "}
-                  {chip.full} {label}
-                </span>
+            <span key={chip.key} title={`${chip.full}: ${label}`}
+              className="flex flex-col items-center gap-1 text-[11px] leading-tight">
+              <span className={state === "supported" ? "text-[var(--tone)]" : "text-muted-foreground/80"}>
+                <SurfaceIcon name={chip.key} size={16} />
               </span>
+              <span aria-hidden="true" className={className}>{chip.abbr}</span>
+              <span className="sr-only">{chip.full} {label}</span>
             </span>
           );
         })}
@@ -409,9 +399,7 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
               title={`${c.full}: special runtime handler surface, wired by agent-connector — open its setup docs`}
               className="inline-flex items-center gap-1 rounded-full border border-foreground/25 bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-foreground transition-colors hover:border-foreground/50 hover:bg-foreground/[0.12] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40"
             >
-              <span aria-hidden="true" className="text-[7px] leading-none opacity-70">
-                ✦
-              </span>
+              <SurfaceIcon name={c.key} size={12} />
               {c.abbr}
               <span className="sr-only"> — open setup docs</span>
             </Link>
@@ -423,7 +411,7 @@ function AgentEntry({ platform, dimmed }: { platform: Platform; dimmed?: boolean
         aria-label={`${platform.name} — open the architecture page`}
         className="mt-auto pt-4 inline-flex w-fit items-center gap-1 text-xs font-medium text-[var(--tone)] transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40"
       >
-        Architecture <span aria-hidden="true">→</span>
+        Architecture <ArrowUpRight aria-hidden="true" size={13} />
       </Link>
     </div>
   );
@@ -845,13 +833,13 @@ export function CoverageWall() {
                     onClick={() => toggleSurface(t.key)}
                     aria-pressed={on}
                     className={cn(
-                      "rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40",
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono text-[11px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground/40",
                       on
                         ? "border-foreground/40 bg-foreground/10 text-foreground"
                         : "border-border bg-transparent text-muted-foreground line-through decoration-muted-foreground/60",
                     )}
                   >
-                    {t.label}
+                    <SurfaceIcon name={t.key} size={13} />{t.label}
                   </button>
                 );
               })}
@@ -880,7 +868,8 @@ export function CoverageWall() {
             </div>
             <ul className="mt-3 flex flex-wrap gap-2 text-xs">
               {additionalCounts.map(({ key, label, count }) => (
-                <li key={key} className="rounded bg-muted px-2 py-1">
+                <li key={key} className="inline-flex items-center gap-1.5 rounded bg-muted px-2 py-1">
+                  <SurfaceIcon name={key} />
                   {label} <strong>{count === additionalPlatforms.length ? "all" : "partial"}</strong>
                 </li>
               ))}

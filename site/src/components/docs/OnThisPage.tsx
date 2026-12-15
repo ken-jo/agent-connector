@@ -1,94 +1,47 @@
-import * as React from "react";
-import { cn } from "@/lib/utils";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, List, ArrowUp } from "lucide-react";
 import { useScrollSpy } from "./use-scroll-spy";
 
-interface TocEntry {
-  id: string;
-  text: string;
-  /** 2 = section <h2>, 3 = sub-heading <h3>. */
-  level: 2 | 3;
-}
-
-/**
- * "On this page" — derived from the rendered DOM so it always matches the
- * content. Picks up every <h2 id> (top-level section) and <h3 id> (sub-heading)
- * inside the docs content container.
- */
-export function OnThisPage({
-  containerId,
-  sectionId,
-}: {
-  containerId: string;
-  /** Re-scan when the routed section page changes (its content swaps in). */
-  sectionId?: string;
-}) {
-  const [entries, setEntries] = React.useState<TocEntry[]>([]);
-
-  React.useEffect(() => {
+export function usePageOutline(containerId: string, sectionId: string) {
+  const [entries, setEntries] = useState<{id: string; label: string}[]>([]);
+  useEffect(() => {
     const root = document.getElementById(containerId);
     if (!root) return;
-    // Top-level sections carry the id on <section id> (its <h2> is the title),
-    // while sub-headings carry the id on <h3 id>. Collect both, then order by
-    // their position in the document so the TOC mirrors the reading flow.
-    const nodes = Array.from(
-      root.querySelectorAll<HTMLElement>("section[id], h3[id]"),
-    );
-    setEntries(
-      nodes.map((n) => {
-        const isSection = n.tagName === "SECTION";
-        const titleEl = isSection
-          ? n.querySelector("h2")
-          : n;
-        return {
-          id: n.id,
-          text: titleEl?.textContent?.trim() ?? n.id,
-          level: isSection ? 2 : 3,
-        };
-      }),
-    );
+    const update = () => {
+      const next = [...root.querySelectorAll<HTMLElement>("h3[id]")].map(el => ({
+        id: el.id, label: (el.querySelector("a") ?? el).textContent?.trim() || el.id,
+      }));
+      setEntries(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+    };
+    update();
+    const observer = new MutationObserver(records => {
+      // Ignore code highlighting and copy feedback inside the article.
+      if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
+        node instanceof Element && (node.matches("h3[id]") || node.querySelector("h3[id]"))
+      ))) update();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [containerId, sectionId]);
+  const active = useScrollSpy(entries.map(e => e.id).join(" "));
+  return { entries, active };
+}
 
-  // "On this page" lists the in-page JUMP targets — i.e. the <h3> sub-headings
-  // only. The section <h2> is the page title (already shown by the breadcrumb +
-  // the active item in the left sidebar), so listing it here just duplicates the
-  // left nav. We also HIDE the whole panel when there are fewer than 2 sub-
-  // headings: a 0–1 item TOC is noise that makes the right rail look redundant
-  // with the left on short section pages (kept for long guides like Hooks).
-  const subHeadings = React.useMemo(
-    () => entries.filter((e) => e.level === 3),
-    [entries],
-  );
-  const ids = React.useMemo(() => subHeadings.map((e) => e.id), [subHeadings]);
-  const activeId = useScrollSpy(ids);
-
-  if (subHeadings.length < 2) return null;
-
-  return (
-    <nav aria-label="On this page" className="text-sm">
-      <p className="mb-3 font-mono text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-        On this page
-      </p>
-      <ul className="space-y-1.5">
-        {subHeadings.map((e) => {
-          const active = e.id === activeId;
-          return (
-            <li key={e.id}>
-              <a
-                href={`#${e.id}`}
-                aria-current={active ? "location" : undefined}
-                className={cn(
-                  "block leading-snug transition-colors",
-                  active
-                    ? "font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {e.text}
-              </a>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
+export function OnThisPage({ entries, active, sectionId, mobile = false }:
+  ReturnType<typeof usePageOutline> & { sectionId: string; mobile?: boolean }
+) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  if (!entries.length) return null;
+  const links = entries.map(({ id, label }) => <a key={id} href={"#" + id}
+    aria-current={active === id ? "location" : undefined}
+    onClick={() => { if (menu.current) menu.current.open = false; }}>{label}</a>);
+  const title = <><List size={16} /> On this page</>;
+  if (mobile) return <details className="dc-jump" ref={menu} key={sectionId}>
+    <summary>{title}<ChevronDown size={15}/></summary>
+    <nav aria-label="On this page">{links}</nav>
+  </details>;
+  return <nav aria-label="On this page" className="dc-toc">
+    <strong>{title}</strong>{links}
+    <a className="dc-top" href={"#" + sectionId}><ArrowUp size={14}/> Back to top</a>
+  </nav>;
 }
