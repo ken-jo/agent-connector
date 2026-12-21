@@ -13,8 +13,8 @@ let visibility = "all";
 const sort = $("sort");
 const views = {
   keys: ["API keys", "Store keys on this computer and choose which sessions can find their aliases."],
-  approvals: ["Approvals", "Review requests to save a key or authorize one Brave search."],
-  activity: ["Activity", "Review local key changes, sharing decisions and search outcomes."],
+  approvals: ["Approvals", "Review requests to save a key or allow a single action."],
+  activity: ["Activity", "Review local key changes, sharing decisions and action results."],
 };
 const services = { generic: "Storage only", "brave-search": "Brave Search" };
 const backends = {
@@ -23,6 +23,9 @@ const backends = {
   "credential-manager": "Windows Credential Manager",
 };
 const errors = new Map(Object.entries({
+  "verification-cancelled": "Device verification was cancelled. Your vault remains locked.",
+  "verification-unavailable": "Device verification did not finish. Check your sign-in settings and try again.",
+  "vault-locked": "Unlock Vault and try again.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
   "invalid-input": "Check the alias and service, then try again.",
   "access-changed": "Access has changed. Start a new request.",
@@ -50,6 +53,8 @@ let dialogAction;
 let pendingId;
 let previousView = "";
 let activityItem;
+let suspended = false;
+let lockError = "";
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -109,11 +114,15 @@ function renderKeys() {
       && [item.alias, item.provider, services[item.provider], kinds[item.details?.kind || "api-key"], item.details?.kind || "", ...item.details?.tags || [], ...item.details?.scopes || []].some(v => v.normalize("NFKC").toLowerCase().includes(term));
   });
   filtered.sort((a, b) => {
+    if (sort.value === "expiry") return (a.details?.expiresOn || "~").localeCompare(b.details?.expiresOn || "~");
     if (sort.value === "recent") return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
     if (sort.value === "service" && a.provider !== b.provider) return services[a.provider].localeCompare(services[b.provider]);
     return a.alias.localeCompare(b.alias);
   });
-  $("results").textContent = filtered.length + " of " + state.items.length + " keys";
+  const soon = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const due = filtered.filter(item => item.details?.expiresOn && item.details.expiresOn <= soon).length;
+  $("results").textContent = filtered.length + " of " + state.items.length + " keys" +
+    (due ? " · " + due + " expired or due within 7 days" : "");
   if (!state.items.length) {
     return [empty("keys", "Keep your first key here",
       "Use Add key to enter an API key in this window. Only aliases you choose to share appear in agent searches.")];
@@ -158,6 +167,17 @@ function deadline(req) {
   return label;
 }
 function tick() {
+  if (state?.protection?.expiresAt) {
+    const left = Math.ceil((state.protection.expiresAt - Date.now()) / 1000);
+    if (left <= 0) {
+      // Ignore earlier responses still in transit when the countdown expires.
+      revision++;
+      showLock(state);
+      return;
+    }
+    $("interval").textContent = "Locks in " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    $("interval").classList.toggle("warn", left <= 60);
+  }
   for (const label of document.querySelectorAll(".deadline")) {
     const seconds = Math.max(0, Math.ceil((Number(label.dataset.until) - Date.now()) / 1000));
     label.textContent = seconds ? "Expires in " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "Expired";
@@ -168,12 +188,12 @@ function tick() {
 function renderRequests() {
   if (!state.requests.length) {
     return [empty("approvals", "No requests waiting",
-      state.caller ? "Requests from this MCP session appear here." : "You can still manage saved keys and review past decisions here.")];
+      state.caller ? "Requests from this MCP session appear here." : "This window manages keys and activity. Each agent session has its own inbox.")];
   }
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (save ? "Add key · " : "Brave web search · ") + req.alias),
+      group("", node("h3", (save ? "Add key" : req.operation?.label || "Web search") + " · " + req.alias),
         node("small", services[req.provider] + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
@@ -275,15 +295,116 @@ function render() {
   tick();
 }
 
+function clearWorkspace() {
+  state = activityItem = pendingId = dialogAction = undefined;
+  lockError = "";
+  previousView = "";
+  clearTimeout(flashTimer);
+  if ($("sidebar").classList.contains("open")) $("close-menu").click();
+  if (dialog.open) dialog.close();
+  editor.reset();
+  fields.replaceChildren();
+  search.value = "";
+  sort.value = "recent";
+  $("workspace").hidden = true;
+  document.querySelector(".skip").hidden = true;
+  $("notice").hidden = true;
+  for (const id of ["list", "results", "context", "description", "key-count", "request-count", "notice",
+    "title", "form-error", "updated", "storage", "interval", "problem"]) {
+    $(id).replaceChildren();
+  }
+  for (const control of visibilityButtons.values()) control.lastChild.textContent = "";
+}
+
+function showLock(data) {
+  const first = $("locked").hidden;
+  if (first) clearWorkspace();
+  $("unavailable").hidden = true;
+  document.title = "Locked · Agent Vault";
+  const method = data.protection.method === "macos" ? "Touch ID or your Mac login" : "Windows Hello";
+  $("unlock-help").textContent = "Use " + method + " to unlock this session for " +
+    data.protection.minutes + (data.protection.minutes === 1 ? " minute." : " minutes.");
+  $("return-manager").hidden = !data.manager;
+  $("locked").hidden = false;
+  if (first) {
+    $("unlock-error").hidden = true;
+    $("unlock").focus();
+  }
+}
+
+function showUnavailable(message) {
+  const first = $("unavailable").hidden;
+  if (first) clearWorkspace();
+  $("locked").hidden = true;
+  $("unavailable").hidden = false;
+  document.title = "Unavailable · Agent Vault";
+  $("offline-help").textContent = message || "Check that the local Vault is running. If it restarted, reopen Vault from the app or your agent.";
+  if (first) $("retry").focus();
+}
+
+async function protect(verb, body = {}) {
+  if (busy) return;
+  busy = true;
+  revision++;
+  const manager = state?.manager;
+  $("unlock").disabled = true;
+  $("unlock").textContent = "Waiting for your device…";
+  $("unlock-error").hidden = true;
+  $("lock").disabled = $("interval").disabled = true;
+  submit.disabled = true;
+  try {
+    const res = await localFetch("/api/vault/" + verb, { method: "POST", body: JSON.stringify(body),
+      signal: AbortSignal.timeout(verb === "unlock" ? 65000 : 10000) });
+    const result = await res.json();
+    if (!res.ok || !result.ok) throw new Error(result.error);
+    if (result.protection.locked) showLock({ manager, protection: result.protection });
+  } catch (err) {
+    const message = errors.get(err.message) || "Unable to confirm the change. Reopen Agent Vault and try again.";
+    const error = !$("locked").hidden ? $("unlock-error") : dialog.open ? $("form-error") : $("problem");
+    if (verb === "lock") lockError = "Could not confirm that all sessions locked. " + message;
+    error.textContent = verb === "lock" ? lockError : message;
+    error.hidden = false;
+  } finally {
+    busy = false;
+    $("lock").disabled = $("interval").disabled = submit.disabled = false;
+    $("unlock").disabled = false;
+    $("unlock").textContent = "Unlock Vault";
+    void refresh();
+  }
+}
+$("unlock").onclick = () => protect("unlock");
+$("lock").onclick = () => protect("lock");
+$("retry").onclick = refresh;
+$("interval").onclick = () => {
+  const select = node("select");
+  select.setAttribute("aria-label", "Lock after");
+  for (const minutes of [1, 5, 15, 30, 60]) {
+    select.add(new Option(minutes + (minutes === 1 ? " minute" : " minutes"), String(minutes), false,
+      minutes === state.protection.minutes));
+  }
+  openDialog("Automatic lock", "Save and lock all", () => protect("interval", { minutes: Number(select.value) }), [
+    node("p", "Count from the last device verification. Activity and agent requests never extend the timer."),
+    select, node("small", "Saving locks all Vault sessions using this data directory and cancels pending approvals."),
+  ]);
+};
+
 async function refresh() {
-  if (loading || busy) return;
+  if (loading || busy || suspended) return;
   const before = revision;
   loading = true;
+  $("retry").disabled = true;
   try {
-    const response = await localFetch("/api/vault", { cache: "no-store" });
-    if (!response.ok) throw new Error();
+    const response = await localFetch("/api/vault", { cache: "no-store", signal: AbortSignal.timeout(10000) });
     const data = await response.json();
     if (before !== revision) return;
+    if (!response.ok) return showUnavailable(errors.get(data.error));
+    if (data.protection.locked || (data.protection.expiresAt && data.protection.expiresAt <= Date.now())) return showLock(data);
+    const returning = !$("locked").hidden || !$("unavailable").hidden;
+    $("unavailable").hidden = true;
+    $("locked").hidden = true;
+    $("workspace").hidden = false;
+    document.querySelector(".skip").hidden = false;
+    $("lock").hidden = $("interval").hidden = !data.protection.method;
     const changed = !state || JSON.stringify(state) !== JSON.stringify(data);
     state = data;
     if (dialog.open && pendingId && !data.requests.some(req => req.id === pendingId)) {
@@ -298,29 +419,18 @@ async function refresh() {
         $("form-error").textContent = "Storage or access changed. Close and review this request again.";
       }
     }
-    $("problem").hidden = state.status.available;
-    $("problem").textContent = state.status.available ? ""
-      : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a key.";
+    $("problem").hidden = state.status.available && !lockError;
+    $("problem").textContent = lockError || (state.status.available ? ""
+      : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a key.");
     $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
     if (changed) render();
+    if (returning) $("main").focus();
   } catch {
     if (before !== revision) return;
-    state = undefined;
-    if (dialog.open) dialog.close();
-    $("add").disabled = true;
-    $("problem").textContent = "Unable to reach this vault. Reopen it from the local launcher and refresh.";
-    $("problem").hidden = false;
-    $("list").replaceChildren();
-    $("key-count").textContent = $("request-count").textContent = "–";
-    $("clear").hidden = true;
-    $("storage").textContent = "Vault unavailable";
-    $("description").textContent = "";
-    activityItem = undefined;
-    $("updated").textContent = "";
-    for (const id of ["context", "summary", "results", "reset", "sort"]) $(id).hidden = true;
-    search.parentElement.hidden = true;
+    showUnavailable();
   } finally {
     loading = false;
+    $("retry").disabled = false;
     if (before !== revision && !busy) void refresh();
   }
 }
@@ -328,7 +438,7 @@ async function refresh() {
 async function change(op, body, message) {
   if (busy) return;
   busy = true;
-  revision++;
+  const before = ++revision;
   for (const el of editor.elements) el.disabled = true;
   $("form-error").hidden = true;
   let error = "Unable to confirm the change. Refresh to check its status.";
@@ -336,7 +446,10 @@ async function change(op, body, message) {
     const response = await localFetch("/api/vault/" + op, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
+    if (before !== revision) return;
+    if (response.status === 423) return showLock(state);
     const data = await response.json();
+    if (before !== revision) return;
     if (!response.ok || !data.ok) {
       error = errors.get(data.error) || "The change was not accepted. Review your selection and try again.";
       throw new Error();
@@ -345,6 +458,7 @@ async function change(op, body, message) {
     dialog.close();
     notify(message);
   } catch {
+    if (before !== revision) return;
     $("form-error").textContent = error;
     $("form-error").hidden = false;
   } finally {
@@ -368,6 +482,7 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   const req = requestId && state.requests.find(r => r.id === requestId);
   if (req) fields.prepend(deadline(req));
   tick();
+  if (!state) return;
   submit.className = danger ? "danger" : "primary";
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
@@ -527,21 +642,25 @@ function denyButton(req) {
 }
 function review(req) {
   if (req.kind === "save" && state.status.available) return keyDialog(null, req);
-  const active = state.status.available && req.kind === "access" && req.provider === "brave-search"
-    && req.available !== false && state.caller === req.caller
+  const operation = req.operation || (req.provider === "brave-search"
+    ? { id: "web-search", destination: "api.search.brave.com" } : null);
+  const active = state.status.available && req.kind === "access" && operation?.id === "web-search"
+    && operation.destination && req.available !== false && state.caller === req.caller
     && state.items.some(item => item.id === req.itemId && item.grants.includes(req.caller));
   const content = [pairs({
     Session: req.caller, Alias: req.alias, Service: services[req.provider], Expires: date(req.expiresAt),
   })];
   if (active) {
     content.push(node("h3", "Exact query"), node("div", req.query, "request-note"),
-      node("p", "Approve one web search. Vault will send this query and the stored key to api.search.brave.com. Search results will return to this session."));
+      node("p", "Vault will send this query and the stored key to " + operation.destination +
+        " once. Only search results return to this session."));
   } else {
     content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
   }
   content.push(denyButton(req));
-  openDialog(active ? "Allow Brave Search?" : "Review request", "Allow once",
-    active ? () => change("approve", { requestId: req.id }, "Approved one Brave Search request.") : null,
+  const service = services[req.provider] || req.provider;
+  openDialog(active ? "Allow " + service + "?" : "Review request", "Allow once",
+    active ? () => change("approve", { requestId: req.id }, "Approved one " + service + " request.") : null,
     content, { requestId: req.id });
 }
 
@@ -557,7 +676,16 @@ dialog.onclose = () => {
   editor.reset();
   fields.replaceChildren();
 };
-window.addEventListener("pagehide", () => editor.reset());
+window.addEventListener("pagehide", () => {
+  suspended = true;
+  revision++;
+  if (state?.protection.method) showLock(state);
+  else clearWorkspace();
+});
+window.addEventListener("pageshow", () => { suspended = false; void refresh(); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { tick(); void refresh(); }
+});
 $("cancel").onclick = () => dialog.close();
 $("add").onclick = () => keyDialog();
 $("clear").onclick = () => openDialog("Clear activity?", "Confirm clear", () =>
@@ -573,7 +701,7 @@ $("reset").onclick = () => {
   search.focus();
 };
 sort.onchange = search.oninput = render;
-setInterval(() => { if (!document.hidden) tick(); }, 1000);
+setInterval(tick, 1000);
 window.addEventListener("hashchange", render);
 window.addEventListener("focus", refresh);
 void refresh();

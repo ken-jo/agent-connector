@@ -220,3 +220,80 @@ it("validates local metadata and blocks expired keys before backend lookup", () 
   expect(store.activity()[0]?.action).toBe("updated");
   expect(store.withSecret(item.id, v => v === value)).toBe(true);
 });
+
+describe("Vault device protection", () => {
+  it.each(["darwin", "win32"] as const)("blocks every data operation on a new %s process", async platform => {
+    const verify = vi.fn(async () => "verified" as const);
+    const guarded = new VaultStore(dir, { platform, exec, verify });
+    const item = store.create("private", "generic", value);
+    vi.mocked(exec).mockClear();
+    const use = vi.fn();
+    const blocked = [
+      () => guarded.list(), () => guarded.search(caller, ""), () => guarded.activity(),
+      () => guarded.create("another", "generic", value), () => guarded.rotate(item.id, value),
+      () => guarded.delete(item.id), () => guarded.grant(item.id, caller), () => guarded.revoke(item.id, caller),
+      () => guarded.clearActivity(), () => guarded.withSecret(item.id, use),
+      () => guarded.updateDetails(item.id, { kind: "pat", tags: [], scopes: [] }, item.updatedAt),
+      () => guarded.lockAll(30),
+    ];
+    for (const run of blocked) expect(run).toThrow("vault-locked");
+    expect(use).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(await guarded.protection.unlock()).toMatchObject({ locked: false, minutes: 5 });
+    expect(guarded.list()[0]?.alias).toBe("private");
+    expect(new VaultStore(dir, { platform, exec, verify }).protection.status().locked).toBe(true);
+    guarded.protection.close();
+  });
+
+  it("rejects cancellation, unavailable devices and provider errors without persisting access", async () => {
+    for (const verify of [
+      async () => "cancelled" as const, async () => "unavailable" as const,
+      async () => { throw Error(value); },
+    ]) {
+      const guarded = new VaultStore(dir, { platform: "win32", exec, verify });
+      await expect(guarded.protection.unlock()).rejects.toThrow(/^verification-(unavailable|cancelled)$/);
+      expect(guarded.protection.status().locked).toBe(true);
+      expect(() => guarded.list()).toThrow("vault-locked");
+    }
+    expect(existsSync(join(dir, "vault", "index.json"))).toBe(false);
+  });
+
+  it("enforces a fixed deadline unaffected by polling or repeated unlock calls", async () => {
+    vi.useFakeTimers();
+    try {
+      const verify = vi.fn(async () => "verified" as const);
+      const guarded = new VaultStore(dir, { platform: "darwin", exec, verify });
+      const first = await guarded.protection.unlock();
+      const lifetime = guarded.protection.requireOpen();
+      vi.advanceTimersByTime(299_999);
+      guarded.list();
+      expect(await guarded.protection.unlock()).toEqual(first);
+      expect(verify).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(lifetime.aborted).toBe(true);
+      expect(() => guarded.list()).toThrow("vault-locked");
+      await guarded.protection.unlock();
+      vi.setSystemTime(Date.now() - 60_000);
+      expect(guarded.protection.status().locked).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("serializes prompts and prevents late verification from undoing a lock in another host", async () => {
+    let finish!: (v: "verified") => void;
+    const slow = new VaultStore(dir, { platform: "darwin", exec,
+      verify: () => new Promise(resolve => { finish = resolve; }) });
+    const other = new VaultStore(dir, { platform: "darwin", exec, verify: async () => "verified" });
+    const pending = slow.protection.unlock();
+    await expect(slow.protection.unlock()).rejects.toThrow("busy");
+    await other.protection.unlock();
+    expect(() => other.lockAll(0)).toThrow("invalid-input");
+    other.lockAll(1);
+    finish("verified");
+    await expect(pending).rejects.toThrow("verification-cancelled");
+    expect(slow.protection.status()).toMatchObject({ minutes: 1, locked: true });
+    expect(other.protection.status().locked).toBe(true);
+    const state = JSON.parse(readFileSync(join(dir, "vault", "index.json"), "utf8"));
+    expect(Object.keys(state.protection).sort()).toEqual(["epoch", "minutes"]);
+  });
+});

@@ -1,0 +1,174 @@
+// npm ci --prefix site && node --test tests/vault/ui.browser.mjs
+// Browser requests are fulfilled from source assets and synthetic fixtures.
+// No live Vault process, OS sign-in dialog or real credentials are involved.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const { chromium } = createRequire(new URL("../../site/package.json", import.meta.url))("playwright-core");
+const base = "http://127.0.0.1:30381";
+const assets = new Map([
+  ["/vault", "vault/ui/index.html"], ["/vault.js", "vault/ui/vault.js"],
+  ["/vault.css", "vault/ui/vault.css"], ["/local.css", "local/ui/local.css"], ["/local.js", "local/ui/local.js"],
+]);
+let browser;
+before(async () => {
+  browser = await chromium.launch(process.env.CHROME_BIN
+    ? { executablePath: process.env.CHROME_BIN }
+    : { channel: "chrome" });
+});
+after(async () => browser?.close());
+
+async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 740 } });
+  page.setDefaultTimeout(4500);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  const protection = { method: "macos", locked: false, minutes: 5, expiresAt: start + 300000 };
+  const item = { id: "entry", alias: "Research key", grants: caller ? [caller] : [],
+    provider: "brave-search", updatedAt: new Date(start).toISOString() };
+  const vault = { protection, manager: false, caller, status: { backend: "keychain", available: true },
+    items: [item], activity: [], requests: [] };
+  const api = { vault, start, page, protection, requests: [], failure: null };
+  await page.route("**/*", async route => {
+    const request = route.request();
+    const { origin, pathname } = new URL(request.url());
+    if (origin !== base) return route.abort();
+    const file = assets.get(pathname);
+    if (file) return route.fulfill({ path: fileURLToPath(new URL("../../src/" + file, import.meta.url)) });
+    if (pathname === "/api/vault") {
+      if (api.offline) return route.fulfill({ status: 403, json: { error: "invalid-session" } });
+      return route.fulfill({ json: protection.locked ? { manager: false, protection } : vault });
+    }
+    if (!pathname.startsWith("/api/vault/")) return route.abort();
+    const verb = pathname.split("/").pop();
+    api.requests.push(verb);
+    if (api.failure) return route.fulfill({ status: api.failure.status || 400, json: { error: api.failure.code } });
+    if (verb === "lock" || verb === "interval") {
+      if (verb === "interval") protection.minutes = request.postDataJSON().minutes;
+      protection.locked = true;
+      protection.expiresAt = null;
+    } else if (verb === "unlock") {
+      protection.locked = false;
+      protection.expiresAt = start + protection.minutes * 60000;
+    }
+    return route.fulfill({ json: { ok: true, protection } });
+  });
+  api.open = () => page.goto(base + "/vault#launch=fixture&page=" + tab);
+  return api;
+}
+
+async function assertClean(page) {
+  assert.equal(await page.locator("#workspace").isVisible(), false);
+  assert.equal(await page.locator("dialog[open], input[type=password]").count(), 0);
+  assert.equal(await page.locator("#fields").textContent(), "");
+  assert.equal(await page.locator("#search").inputValue(), "");
+  assert.doesNotMatch(await page.locator("body").textContent(), /Research key|session-example|fixture query/);
+}
+
+test("standalone Vault unlock requires a click, survives cancellation and locks on interval change", async t => {
+  const api = await fixture(t);
+  const { page, protection } = api;
+  Object.assign(protection, { method: "windows-hello", locked: true, expiresAt: null });
+  await api.open();
+  await page.locator("#unlock").waitFor();
+  assert.match(await page.locator("#unlock-help").textContent(), /Windows Hello/);
+  assert.deepEqual(api.requests, []);
+  assert.equal(await page.locator("#return-manager").isVisible(), false);
+  api.failure = { code: "verification-cancelled" };
+  await page.locator("#unlock").click();
+  await page.locator("#unlock-error").waitFor();
+  assert.match(await page.locator("#unlock-error").textContent(), /cancelled/);
+  await assertClean(page);
+  api.failure = null;
+  await page.locator("#unlock").click();
+  await page.locator("#workspace").waitFor();
+  assert.equal(await page.locator("#manager").isVisible(), false);
+  assert.equal(await page.locator("#list").getByText("Share alias").count(), 0);
+  await page.locator("#interval").click();
+  await page.getByLabel("Lock after").selectOption("1");
+  await page.locator("#submit").click();
+  await page.locator("#unlock").waitFor();
+  assert.match(await page.locator("#unlock-help").textContent(), /1 minute\./);
+  assert.deepEqual(api.requests, ["unlock", "unlock", "interval"]);
+  await assertClean(page);
+});
+
+test("deadline clears a partially entered key and aliases on a narrow screen", async t => {
+  const { page, start, open } = await fixture(t, { width: 320 });
+  await open();
+  await page.locator("#workspace").waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.locator("#search").fill("Research key");
+  await page.locator("#add").click();
+  await page.locator(".key-entry").fill("synthetic");
+  await page.clock.setFixedTime(start + 301000);
+  await page.locator("#unlock").waitFor();
+  await assertClean(page);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+});
+
+test("an unconfirmed Lock all shows an error after refresh and remains retryable", async t => {
+  const api = await fixture(t);
+  const { page } = api;
+  await api.open();
+  api.failure = { code: "busy" };
+  await page.locator("#lock").click();
+  await page.locator("#problem").waitFor();
+  const refreshed = page.waitForResponse(base + "/api/vault");
+  await page.locator("#refresh").click();
+  await refreshed;
+  assert.match(await page.locator("#problem").innerText(), /Could not confirm/);
+  api.failure = null;
+  await page.locator("#lock").click();
+  await page.locator("#unlock").waitFor();
+  await assertClean(page);
+  assert.deepEqual(api.requests, ["lock", "lock"]);
+});
+
+test("a disconnected session drops the previous approval dialog and recovers from a fresh snapshot", async t => {
+  const caller = "session-example";
+  const api = await fixture(t, { caller, tab: "approvals" });
+  const { page, vault, start } = api;
+  vault.requests.push({ id: "request", itemId: "entry", caller, kind: "access", alias: "Research key",
+    provider: "brave-search", expiresAt: start + 120000, query: "fixture query", available: true,
+    operation: { id: "web-search", label: "Web search", destination: "api.search.brave.com" } });
+  await api.open();
+  await page.getByText("Review", { exact: true }).click();
+  assert.match(await page.locator("#fields").textContent(), /api.search.brave.com/);
+  assert.equal(await page.locator("#submit").textContent(), "Allow once");
+  api.offline = true;
+  await page.locator("#retry").waitFor();
+  await assertClean(page);
+  api.offline = false;
+  vault.requests = [];
+  await page.locator("#retry").click();
+  await page.getByText("No requests waiting").waitFor();
+  assert.deepEqual(api.requests, []);
+});
+
+test("a server-side lock immediately removes private input without a second submission", async t => {
+  const api = await fixture(t, { caller: "session-example", tab: "approvals" });
+  const { page, vault, start } = api;
+  vault.requests.push({ id: "request", kind: "save", alias: "Research key", caller: vault.caller,
+    provider: "generic", expiresAt: start + 120000, available: true });
+  await api.open();
+  await page.getByText("Review", { exact: true }).click();
+  assert.equal(await page.locator("#submit").textContent(), "Save privately");
+  await page.locator(".check input").check();
+  assert.equal(await page.locator("#submit").textContent(), "Save & share alias");
+  await page.locator(".key-entry").fill("synthetic");
+  api.failure = { status: 423, code: "vault-locked" };
+  api.protection.locked = true;
+  await page.locator("#submit").click();
+  await page.locator("#unlock").waitFor();
+  await assertClean(page);
+  assert.deepEqual(api.requests, ["create"]);
+});

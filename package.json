@@ -75,10 +75,11 @@
     "node": ">=18.17"
   },
   "workspaces": [
-    "examples/*"
+    "examples/*",
+    "packages/agent-vault"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/build-vault-auth.mjs dist",
     "dev": "tsx src/cli/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -90,7 +91,9 @@
     "verify:local-model": "node scripts/verify-local-model.mjs",
     "verify:host": "node scripts/verify-host.mjs",
     "prepublishOnly": "npm run typecheck && npm run build",
-    "measure:footprint": "vitest run tests/docs/readme-footprint.test.ts --pool=forks --poolOptions.forks.singleFork=true"
+    "measure:footprint": "vitest run tests/docs/readme-footprint.test.ts --pool=forks --poolOptions.forks.singleFork=true",
+    "build:vault": "node scripts/build-vault.mjs",
+    "verify:vault": "npm run build:vault && node scripts/verify-vault-package.mjs"
   },
   "dependencies": {
     "@iarna/toml": "^2.2.5",
@@ -107,7 +110,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "6.4.3",
-    "vitest": "^3.2.6"
+    "vitest": "^3.2.6",
+    "esbuild": "0.28.1"
   },
   "overrides": {
     "esbuild": "0.28.1",

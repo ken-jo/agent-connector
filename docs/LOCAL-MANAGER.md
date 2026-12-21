@@ -4,6 +4,12 @@ Use **Harness Manager** to inspect installed tools and usage. Use **Agent Vault*
 to enter keys privately and approve a search from an agent. Both run locally
 and work without an SDK project. You can use either on its own.
 
+## Standalone Vault release candidate
+
+The [independent package](../packages/agent-vault/README.md) includes its own CLI, MCP server and optional OMP and Pi input extensions. It uses the same local Vault as the family commands. Install one MCP registration per host. The commands in this section apply to the release candidate. The older family archive below predates device locking.
+
+Run `agent-vault doctor` to check the environment, `agent-vault` to manage keys, or `agent-vault config` to print a registration. On macOS and supported Windows 11 desktops, unlock the requesting window to share an alias or approve an action. The initial unlock lasts five minutes. `agent-vault lock` invalidates all current sessions sharing this data path at their next check.
+
 ## Start with npm
 
 With Node.js and npm installed, choose one command and run it in your own terminal.

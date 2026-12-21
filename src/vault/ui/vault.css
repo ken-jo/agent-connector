@@ -98,3 +98,19 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
 .item .cluster { flex-wrap:wrap; justify-content:flex-end }
 .item .warn { color:var(--bad); font-weight:600 }
 @media(max-width:720px) { .item .cluster { grid-column:1/-1; justify-content:flex-start } }
+
+:is(#locked,#unavailable) { min-height:100dvh; display:grid; place-items:center; padding:20px }
+:is(#locked,#unavailable) .box { width:min(100%,400px); padding:clamp(20px,6vw,30px); gap:16px }
+#locked .glyph { width:52px; height:52px; border-radius:16px }
+:is(#locked,#unavailable) h1 { margin-top:4px; font-size:30px }
+:is(#locked,#unavailable) .primary { width:100%; min-height:44px }
+#unlock-error { color:var(--bad) }
+#interval { color:var(--muted); font-variant-numeric:tabular-nums }
+#interval.warn { color:var(--warn); border-color:currentColor }
+#lock { color:var(--accent) }
+#locked:not([hidden]) ~ #notice { display:none }
+@media(max-width:860px) {
+  #interval { order:5; flex:1 }
+  #lock { order:6; flex:1 }
+  #interval,#lock { min-height:44px; white-space:nowrap }
+}

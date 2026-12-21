@@ -1,0 +1,73 @@
+# Agent Vault 제품 구조와 공개 기준
+
+Agent Vault는 로컬 기기에서 사용자가 비밀값을 관리하고, 에이전트에는 허용한 작업만 맡기는 제품이다. 사용자는 Vault UI에서 직접 작업한다. 에이전트 호스트는 Vault 전용 MCP를 연결한다. 두 경로 모두 Harness Manager 없이 동작해야 한다.
+
+## 제품 경계
+
+```mermaid
+flowchart TB
+    user["사용자"] -->|직접 실행| ui
+    host["OMP · Claude Code · Codex 등"] <-->|"stdio · 요청, 상태, 결과"| mcp
+    subgraph vault["Agent Vault · 한 기기, 같은 OS 계정과 데이터 경로"]
+        ui["Vault UI · 비공개 입력과 관리"] --> core["Vault 공통 정책과 실행 코드"]
+        mcp["Vault 전용 MCP · vault-mcp"] --> core
+        mcp -->|요청한 세션에 연결| review["사용자 승인 화면"]
+        review -->|공유 또는 1회 승인| core
+        core <-->|키 원문| keys["OS 보안 저장소"]
+        core <--> data["로컬 인덱스 · 별칭, 공유, 만료, 활동"]
+        core <-->|"잠금 해제 확인 · 개발 중"| auth["OS 사용자 인증"]
+    end
+    user -->|검토| review
+    core <-->|"승인한 검색 요청과 결과"| provider["Brave Search"]
+    subgraph family["선택 연동"]
+        manager["Harness Manager"] -.->|화면 열기| ui
+        mmcp["Manager MCP · manager-mcp"]
+    end
+    host <-->|호스트 관리 정보| mmcp
+    sdk["Agent Connector SDK"] -.->|호스트에 전용 MCP 등록 지원| host
+```
+
+공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.1`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
+
+## 같은 키를 다른 호스트에서 쓰는 과정
+
+1. OMP가 `vault_request_save`로 공개 별칭과 서비스를 제안한다. 사용자가 로컬 창에 입력한 값은 OS 저장소에 들어간다. OMP는 `vault_request_status`로 처리 상태를 확인한다. 지원되는 확장에서는 `vault_save_local`로 비공개 입력을 직접 시작할 수도 있다.
+2. Claude Code의 Vault MCP가 `vault_open`으로 해당 세션의 화면을 연다. 사용자가 별칭 공유를 허용하면 `vault_search`로 항목 ID, 별칭, 서비스를 찾을 수 있다. 단독 관리 화면에는 요청한 세션이 없다.
+3. Brave Search 항목은 `vault_request_access`로 검색어와 항목을 지정한다. 사용자가 확인하고 승인하면 `vault_run_action`이 요청 ID를 한 번 소비한다. Vault가 키를 지정된 서비스에 보내고, 에이전트에는 검색 결과만 돌려준다. 요청은 생성 후 5분 동안 유효하다. 일반 항목은 저장과 별칭 공유만 지원한다.
+
+## 잠금 범위
+
+- macOS와 Windows에서 새 프로세스는 잠긴 상태로 시작한다. 로컬 사용자 인증 후 기본 5분간 열린다. 1·5·15·30·60분을 선택할 수 있다. 조회와 폴링으로 연장되지 않는다. MCP에는 잠금 해제 도구가 없다.
+- 한 프로세스를 열어도 다른 호스트는 잠겨 있다. 전체 잠금과 시간 변경은 같은 인덱스의 잠금 세대를 바꾼다. 다른 프로세스는 다음 상태 확인이나 보호 작업에서 변경을 감지하고 이전 승인을 폐기한다. 서비스에 이미 전송한 요청은 회수할 수 없다.
+- OS 사용자 인증은 Vault 애플리케이션 안에서 적용된다. OS 저장소 항목 자체의 접근 제어를 바꾸거나 동일 계정에서 실행되는 모든 프로그램을 격리하지 않는다. 호스트 내 입력창은 호스트와 확장 코드를 신뢰한다. Linux에는 이번 재인증 기능이 없다.
+- macOS는 [LocalAuthentication](https://developer.apple.com/documentation/LocalAuthentication/LAPolicy/deviceOwnerAuthentication)의 기기 소유자 인증을 사용한다. Windows는 [데스크톱 사용자 인증 API](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)를 이용하며 Windows 11을 대상으로 한다. 지원 수단은 기기와 계정 설정에 따라 달라진다.
+
+- [Brave Search](https://api-dashboard.search.brave.com/api-reference/web/search/post)는 첫 번째 실행 예시다. 서비스 등록부에서 인증 방식, 요청과 응답 형식, 고정 목적지를 결정한다. 기본 전송 경로에서는 [Node 인증서 검증](https://nodejs.org/api/cli.html#node_tls_reject_unauthorizedvalue)이 비활성화되면 키 조회 전에 요청을 거부한다. 승인 ID를 다시 사용할 수 없다.
+- 같은 계정의 구버전 클라이언트는 새 잠금을 적용하지 않는다. 한 기기에서 사용하는 클라이언트를 모두 업데이트한 뒤 잠금 정책을 적용한다. 로컬 관리 화면과 호스트별 승인 화면은 개별 프로세스에서 실행된다.
+
+## 외부 공개 판단표
+
+현재 판정은 **개발용 후보판**이다. 한 항목의 통과로 다른 항목의 미검증을 상쇄하지 않는다.
+
+| 검증 항목 | 공개 목표 | 후보판에서 확인한 결과 |
+| --- | --- | --- |
+| 저장소, SDK, Vault, Manager 회귀 | 대상 전부 통과 | 30개 파일, 중복 제외 273건. 샌드박스에서 생략된 macOS 키체인 2건은 별도 실행 |
+| 잠금 상태 데이터 작업 | 플랫폼별 12/12 차단 | macOS·Windows 각각 12/12, 인증과 저장소 대체 |
+| 브라우저 화면 | 5/5 | Chrome 5/5. 320px 화면, 취소, 자동 잠금, 잠금 실패, 연결 복구 포함. 합성 API 사용 |
+| 전용 MCP | 도구 6개, 원문 조회·잠금 해제 도구 0개 | 설치한 양쪽 실행 명령에서 동일한 목록과 잠금 거부 확인. Manager MCP에 Vault 도구 0개 |
+| 실제 호스트와 모의 모델 | 3/3 | OMP 19.6.1, Claude Code 2.1.347, Codex 0.177.4 모두 목록을 받고 실제 조회를 호출해 잠금 거부를 받음 |
+| 실기기 인증 | 두 OS에서 승인, 취소, 시간 초과, 자동 잠금, 새 프로세스 잠금 | Mac 5/5, Windows 0/5. Mac은 1분 설정으로 사용자 조작 및 실제 경과 확인 |
+| 독립 배포 | 각 OS에서 설치, 업데이트, 제거 | Mac 3/3, Windows 0/3. 가상 이전 버전과 기존 형식 인덱스로 업데이트 후 보존 확인 |
+| 호스트 간 권한 분리 | OMP에서 저장한 뒤 Claude Code와 Codex 각 4개 동작 | 임시 Mac 키체인과 MCP 세션 2개에서 공유 전 비공개, 공유 후 검색, 승인 1회, 재사용 거부 확인. 실호스트 간 전체 흐름은 0/8 |
+| 비밀값 노출 | 가상 키 노출 0회 | 임시 키체인 테스트의 MCP 응답, 활동, 메타데이터, OS 저장소 인덱스에서 0회. 전체 실호스트 대화 기록 검증은 남음 |
+| 배포 서명 | Universal 2, Developer ID 서명, 공증 | arm64·x86_64 임시 서명만 확인. [Apple 배포용 서명과 공증](https://developer.apple.com/developer-id/) 필요 |
+
+## 재현 및 출시 전 확인
+
+- 소스 루트에서 `npm ci`, `npm run typecheck`, `npm run build`, `npm run verify:vault`를 실행한다. 독립 배포 파일은 macOS에서 만든다. Windows와 Linux에서 빌드하면 Mac 인증 도우미가 빠진다. 빌드된 패키지의 설치 방법은 [독립 패키지 가이드](../packages/agent-vault/README.md)에 있다.
+- 회귀 검사는 `npx vitest run tests/manager tests/local tests/vault tests/sdk tests/core/secrets.test.ts tests/core/define-connector-secrets.test.ts tests/core/package-secrets.test.ts tests/core/installer-secrets.test.ts tests/core/spawn-secrets.test.ts`로 실행한다. macOS에서 심볼릭 링크인 /var를 피하려면 TMPDIR을 /private/tmp로 지정한다.
+- `npm ci --prefix site` 후 `node --test tests/vault/ui.browser.mjs`로 Chrome 화면을 검사한다. `node scripts/verify-vault-hosts.mjs`는 기기에 설치한 호스트 3개, 임시 프로필, 로컬 모의 모델을 사용한다. 실제 모델 추론 결과로 계산하지 않는다.
+- `node --import tsx scripts/verify-vault-keychain.mjs`는 임시 macOS 키체인에서 가상 키로 저장, 공유, 실행, 교체, 삭제를 검증한다. 기기 인증과 외부 응답만 모의 처리한다.
+- `node scripts/verify-vault-device.mjs approve`는 사용자 본인이 운영체제 인증창에서 승인한 뒤 새 프로세스의 잠금과 기존 프로세스의 1분 후 재잠금을 확인한다. `cancel`은 사용자가 취소하고 `timeout`은 약 1분간 조작하지 않는다. 테스트는 임시 폴더만 사용한다.
+- 독립 패키지 출시 시 `VAULT_MAC_SIGN_IDENTITY`로 배포용 인증서를 지정해 빌드한다. 공증과 실기기 검증을 마친 동일한 배포본에 대해 `node scripts/check-vault-release.mjs`를 실행한다. 재빌드하면 해시를 다시 확인한다. CI의 세 OS 검사만으로 실제 사용자 인증 성공을 판정하지 않는다.
+- 검토 기록은 저장소 밖의 JSON 파일로 두고 `VAULT_RELEASE_EVIDENCE`에 절대 경로를 지정한다. `version`과 `sha256`은 검사에 표시된 버전과 아카이브 해시다. `notarization`, `macosDevice`, `windowsDevice`, `windowsInstall`, `crossHost`, `privacy`, `regression`에 검토 완료한 결과의 참조를 기록한다. 스크립트는 서명과 파일 목록, 해시 일치와 참조 존재를 검사한다. 실제 참조 내용은 담당자가 검토해야 한다. 키, 실행 링크, 사용자 인증 정보를 기록하지 않는다.

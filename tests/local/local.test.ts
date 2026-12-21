@@ -253,3 +253,49 @@ it("accepts a single reviewed registration edit from the manager only", async ()
   app = await startLocal({mode:"vault",store});
   expect((await client(app.url)("server-toggle", stale)).status).toBe(404);
 });
+
+it.each(["vault", "manager", "vault-mcp"] as const)("protects the local %s API and keeps verification user-driven", async mode => {
+  const verify = vi.fn(async () => "verified" as const);
+  const guarded = new VaultStore(root, { platform: "darwin", verify });
+  store.create("Hidden metadata", "generic", value);
+  app = await startLocal({ mode, store: guarded, open: async () => {} });
+  const api = client(app.url);
+  const locked = (await api("vault")).data;
+  expect(Object.keys(locked).sort()).toEqual(["manager", "protection"]);
+  expect(locked.protection.locked).toBe(true);
+  expect((await api("vault/create", { alias: "hidden", value, provider: "generic" })).status).toBe(423);
+  if (app.requests) {
+    const tools = app.requests.tools().map(tool => tool.name);
+    expect(tools).not.toContain("vault_unlock");
+    await invoke(app.requests, "vault_open", {});
+    await expect(invoke(app.requests, "vault_search", {})).rejects.toThrow("Vault locked");
+  }
+  expect(verify).not.toHaveBeenCalled();
+  expect((await api("vault/unlock", {})).status).toBe(200);
+  expect((await api("vault")).data.items[0].alias).toBe("Hidden metadata");
+  expect((await api("vault/interval", { minutes: 0 })).status).toBe(400);
+  expect((await api("vault/interval", { minutes: 15 })).data.protection).toMatchObject({ minutes: 15, locked: true });
+  await api("vault/unlock", {});
+  await api("vault/lock", {});
+  expect((await api("vault")).data.items).toBeUndefined();
+});
+
+it("invalidates a one-use MCP approval across lock and reauthentication", async () => {
+  const guarded = new VaultStore(root, { platform: "win32", verify: async () => "verified" });
+  const send = vi.fn();
+  const agent = new VaultRequests(guarded, async () => {}, send);
+  const item = store.create("shared", "brave-search", value);
+  await guarded.protection.unlock();
+  guarded.grant(item.id, agent.caller);
+  const pending = await invoke(agent, "vault_request_access", { itemId: item.id, query: "example" });
+  agent.decide(pending.requestId, true);
+  const second = new VaultStore(root, { platform: "win32" });
+  second.lockAll();
+  await expect(invoke(agent, "vault_run_action", pending)).rejects.toThrow("Vault locked");
+  await guarded.protection.unlock();
+  await expect(invoke(agent, "vault_run_action", pending)).rejects.toThrow("invalid-request");
+  expect(send).not.toHaveBeenCalled();
+  guarded.lockAll();
+  agent.close();
+  expect(store.list()[0]?.grants).toEqual([]);
+});

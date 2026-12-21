@@ -13,7 +13,25 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <div class="shell">
+  <section id="locked" hidden aria-labelledby="locked-title">
+    <div class="box stack">
+      <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
+      <div><small>Agent Vault</small><h1 id="locked-title">Vault locked</h1></div>
+      <p id="unlock-help"></p>
+      <small>Unlocking this session keeps your keys private. Each agent action still needs your approval.</small>
+      <button type="button" class="primary" id="unlock" aria-describedby="unlock-help">Unlock Vault</button>
+      <p id="unlock-error" role="alert" hidden></p>
+      <a id="return-manager" href="/" hidden>Back to Harness Manager</a>
+    </div>
+  </section>
+  <section id="unavailable" hidden aria-labelledby="offline-title">
+    <div class="box stack">
+      <div><small>Agent Vault</small><h1 id="offline-title">Vault unavailable</h1></div>
+      <p id="offline-help" role="alert"></p>
+      <button type="button" id="retry" class="primary">Retry connection</button>
+    </div>
+  </section>
+  <div id="workspace" class="shell" hidden>
     <aside id="sidebar">
       <a class="brand" href="#keys">
         <svg aria-hidden="true" class="mark" width="32" height="32" viewBox="0 0 32 32" fill="none">
@@ -47,6 +65,8 @@
       </button>
       <span class="mobile-name">Agent Vault</span>
       <div class="cluster sync"><span class="scope" id="storage">System key store</span><small id="updated"></small></div>
+      <button type="button" id="interval" hidden title="Change automatic lock time" aria-label="Change automatic lock time"></button>
+      <button type="button" id="lock" hidden title="Lock all Vault sessions using this data directory"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>Lock all</button>
       <button type="button" id="theme" aria-label="Switch theme">
         <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
         <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
@@ -73,6 +93,7 @@
       </label>
       <select id="sort" aria-label="Sort keys">
         <option value="recent">Recently updated</option>
+        <option value="expiry">Expiring first</option>
         <option value="alias">Alias A–Z</option>
         <option value="service">Service A–Z</option>
       </select>
@@ -85,9 +106,10 @@
     </section>
       </div>
       <details id="help" class="box">
-        <summary>How does sharing work?</summary>
-        <p>Storage-only keys can be saved and found by alias. To share an alias, ask your agent to open Vault and choose Manage in that session. The agent can find the alias, service and entry ID until you revoke access or the session closes.</p>
-        <p>Brave Search also supports a single search after you review the query. Approving a search does not grant ongoing use.</p>
+        <summary>How do I use a saved key with an agent?</summary>
+        <p><strong>Save privately.</strong> Enter the key here. You can replace it or edit its details without connecting an agent.</p>
+        <p><strong>Share an alias.</strong> Ask your agent to open Vault, then choose Share alias in that window. The session can find the alias, service and entry ID until you revoke access or the session closes.</p>
+        <p><strong>Approve one action.</strong> Review the request and destination before approving. Brave Search supports a single web search per approval. Storage-only keys have no agent actions.</p>
       </details>
     </main>
   </div>

@@ -2,7 +2,8 @@ import { mcpInteractions } from "../sdk/interactions.js";
 import { requestPrivateInput } from "../sdk/input-channel.js";
 import { validPrivateInput } from "../sdk/private-input.js";
 import { randomBytes, randomUUID } from "node:crypto";
-import { McpError, type McpTool } from "../manager/stdio.js";
+import { McpError, type McpTool } from "../sdk/stdio.js";
+import { isProvider, operationFor, providerIds, providerLabel, runSearch } from "./providers.js";
 import { VaultError, type VaultStore, type VaultItem } from "./store.js";
 
 type Body = Record<string, unknown>;
@@ -33,43 +34,32 @@ function schema(properties: Body, required: string[] = []) {
 }
 const str = { type: "string" };
 
-// Fixed provider operation. Requesters cannot supply a URL, auth header, or executable.
-async function braveSearch(query: string, key: string, send: typeof fetch) {
-  const response = await send("https://api.search.brave.com/res/v1/web/search", {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(12000),
-    headers: { "Content-Type": "application/json", Accept: "application/json", "X-Subscription-Token": key },
-    body: JSON.stringify({ q: query, count: 5 }),
-  });
-  if (!response.ok) throw new VaultError("provider-error");
-  const data = await response.json() as {web?: {results?: {title?: string; url?: string}[]}};
-  const results = (data.web?.results ?? []).slice(0, 5).flatMap(row => {
-    if (typeof row.title !== "string" || typeof row.url !== "string" || !/^https?:\/\//.test(row.url)) return [];
-    return [{ title: row.title.slice(0, 240), url: row.url.slice(0, 2048) }];
-  });
-  if (JSON.stringify(results).includes(key)) throw new VaultError("provider-error");
-  return { results };
-}
-
 /** Every MCP process gets an independent approval inbox. No client-supplied identity. */
 export class VaultRequests {
   readonly caller = "session-" + randomBytes(8).toString("hex");
   private readonly stop = new AbortController();
+  private scope?: AbortSignal;
   private readonly entries = new Map<string, Request>();
 
   constructor(
     readonly store: VaultStore,
     private readonly launch: (page: "approvals" | "keys") => Promise<void>,
-    private readonly send: typeof fetch = fetch,
+    private readonly send?: typeof fetch,
     private readonly now = Date.now,
   ) {}
 
   private expire() {
+    const scope = this.store.protection.scope();
+    if (this.scope !== scope) {
+      this.entries.clear();
+      this.scope = scope;
+    }
     const time = this.now();
     for (const [id, req] of this.entries) {
       if (req.expiresAt > time) continue;
       if (req.state === "pending" || req.state === "approved") {
         req.state = "expired";
-        this.store.record("expired", req.itemId ?? "", this.caller);
+        if (!this.store.protection.status().locked) this.store.record("expired", req.itemId ?? "", this.caller);
       }
       if (time - req.expiresAt > 300_000) this.entries.delete(id);
     }
@@ -77,7 +67,8 @@ export class VaultRequests {
 
   pending() {
     this.expire();
-    return Array.from(this.entries.values()).filter(r => r.state === "pending" && !r.terminal);
+    return Array.from(this.entries.values()).filter(r => r.state === "pending" && !r.terminal)
+      .map(r => ({ ...r, operation: r.kind === "access" ? operationFor(r.provider) : undefined }));
   }
 
   private get(id: unknown, state?: State) {
@@ -92,10 +83,11 @@ export class VaultRequests {
     if ([...this.entries.values()].filter(r => r.state === "pending").length >= 5 || this.entries.size >= 100) throw new McpError("Request limit reached.");
     const req: Request = { ...details, caller: this.caller, id: randomUUID(), expiresAt: this.now() + 300_000, state: "pending" };
     this.entries.set(req.id, req);
+    const scope = this.scope!;
     if (req.kind === "save" && validPrivateInput(req)) {
       req.terminal = true;
       // Leave slow prompts active without blocking the serialized MCP transport.
-      const completion = requestPrivateInput("agent-vault", req, this.stop.signal).then(result => {
+      const completion = requestPrivateInput("agent-vault", req, AbortSignal.any([scope, this.stop.signal])).then(result => {
         if (req.state === "pending" && result !== "unavailable") {
           req.state = result === "saved" ? "saved" : result === "cancelled" ? "denied" : "failed";
         }
@@ -106,6 +98,7 @@ export class VaultRequests {
         timer = setTimeout(() => resolve("pending"), 8000);
       })]);
       clearTimeout(timer);
+      if (scope.aborted) throw new McpError("Vault locked. Start a new request.");
       if (outcome !== "unavailable") {
         if (outcome === "pending") void completion.then(result => {
           if (result === "unavailable") req.state = "failed";
@@ -119,9 +112,10 @@ export class VaultRequests {
     return { requestId: req.id, state: req.state, expiresAt: req.expiresAt };
   }
 
-  private shared(id: unknown, updatedAt?: string) {
+  private shared(id: unknown, approval?: Request) {
     const item = this.store.search(this.caller, "", true).find(v => v.id === id);
-    if (!item || item.provider !== "brave-search" || (updatedAt && item.updatedAt !== updatedAt)) {
+    if (!item || !operationFor(item.provider) ||
+      (approval && (item.updatedAt !== approval.updatedAt || item.provider !== approval.provider))) {
       throw new VaultError("not-available");
     }
     return item;
@@ -139,33 +133,49 @@ export class VaultRequests {
     const req = this.get(id, "pending");
     if (allow) {
       if (req.kind !== "access") throw new VaultError("invalid-request");
-      this.shared(req.itemId, req.updatedAt);
+      this.shared(req.itemId, req);
     }
     const state = allow ? "approved" : "denied";
     this.store.record(state, req.itemId ?? "", this.caller);
     req.state = state;
   }
 
-  private async runAction(id: unknown) {
+  private async runAction(id: unknown, cancelled?: AbortSignal) {
     const req = this.get(id, "approved");
     if (req.kind !== "access" || !req.query || !req.itemId || !req.updatedAt) throw new VaultError("invalid-request");
     req.state = "used"; // consume before async I/O, even when the provider fails
     try {
-      const item = this.shared(req.itemId, req.updatedAt);
-      const answer = await this.store.withSecret(item.id, key => braveSearch(req.query!, key, this.send),
-        { caller: this.caller, updatedAt: req.updatedAt });
-      this.shared(item.id, req.updatedAt);
+      const item = this.shared(req.itemId, req);
+      const signals = [this.store.protection.requireOpen(), this.stop.signal];
+      if (cancelled) signals.push(cancelled);
+      const signal = AbortSignal.any(signals);
+      signal.throwIfAborted();
+      // A host can inherit development-only Node settings. Never send a
+      // credential through the default transport with TLS verification off.
+      if (!this.send && process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+        throw new VaultError("tls-verification-required");
+      }
+      const query = req.query;
+      const answer = await this.store.withSecret(item.id, key => {
+        if (this.now() >= req.expiresAt) throw new VaultError("invalid-request");
+        return runSearch(req.provider, query, key, this.send ?? fetch, signal);
+      }, { caller: this.caller, updatedAt: req.updatedAt, provider: req.provider });
+      this.shared(item.id, req);
+      if (signal.aborted) throw new VaultError("vault-locked");
       this.store.record("success", item.id, this.caller);
       return answer;
-    } catch {
+    } catch (error) {
       req.state = "failed";
-      this.store.record("failed", req.itemId, this.caller);
+      if (!this.store.protection.status().locked) this.store.record("failed", req.itemId, this.caller);
+      if (error instanceof VaultError && error.code === "tls-verification-required") {
+        throw new McpError("Vault requires TLS verification. Restore certificate checks in the host and request approval again.");
+      }
       throw new McpError("Action could not complete. Check the local Vault and request a new approval.");
     }
   }
 
   tools(): McpTool[] {
-    return [
+    const tools: McpTool[] = [
       {
         name: "vault_open", description: "Open the local Vault so the user can share aliases with this session. Never ask for a key in chat.",
         inputSchema: schema({}),
@@ -173,18 +183,18 @@ export class VaultRequests {
       },
       {
         name: "vault_request_save", description: "Prefer vault_save_local when available. Otherwise request a private save via the running Vault TUI or browser. Only check status for pending requests. Supply only a public label and service. Never send a key.",
-        inputSchema: schema({ alias: str, provider: { type: "string", enum: ["generic", "brave-search", "ask"], description: "Use ask to let the user select the service in a host form." } }, ["alias", "provider"]),
+        inputSchema: schema({ alias: str, provider: { type: "string", enum: [...providerIds, "ask"], description: "Use ask to let the user select the service in a host form." } }, ["alias", "provider"]),
         run: async (args, context) => {
           const alias = field(args.alias);
           let provider = args.provider;
           if (provider === "ask") {
             const result = await mcpInteractions(context).select(
               "Choose the service for the new Vault entry. Never enter a key in this form.",
-              ["Storage only", "Brave Search"], { signal: context?.signal });
+              providerIds.map(providerLabel), { signal: context?.signal });
             if (result.status !== "accepted") return { state: result.status };
-            provider = result.value === "Brave Search" ? "brave-search" : "generic";
+            provider = providerIds.find(id => providerLabel(id) === result.value);
           }
-          if (provider !== "generic" && provider !== "brave-search") throw new VaultError("invalid-input");
+          if (!isProvider(provider)) throw new VaultError("invalid-input");
           return this.request({ kind: "save", alias, provider });
         },
       },
@@ -195,11 +205,12 @@ export class VaultRequests {
       },
       {
         name: "vault_search", description: "Find aliases shared with this session. A private save in any host stays hidden until the user shares the alias via vault_open. Generic keys are storage only.",
+        annotations: { readOnlyHint: true },
         inputSchema: schema({ query: str }),
         run: args => this.store.search(this.caller, (args.query ?? "") as string).map(({id,alias,provider}) => ({id,alias,provider})),
       },
       {
-        name: "vault_request_access", description: "Request one Brave web search for the exact query shown to the user. No private data in query.",
+        name: "vault_request_access", description: "Request one web search with a shared search key for the exact query shown to the user. No private data in query.",
         inputSchema: schema({ itemId: str, query: str }, ["itemId", "query"]),
         run: args => {
           const item = this.shared(args.itemId);
@@ -210,15 +221,26 @@ export class VaultRequests {
       {
         name: "vault_run_action", description: "Run one previously approved search once. Only the approval ID is accepted.",
         inputSchema: schema({ requestId: str }, ["requestId"]),
-        run: args => this.runAction(args.requestId),
+        run: (args, context) => this.runAction(args.requestId, context?.signal),
       },
     ];
+    return tools.map(tool => {
+      // The model may open a local window or queue a private save, but never
+      // initiate device verification, change policy or reuse an old approval.
+      if (["vault_open", "vault_request_save", "vault_request_status"].includes(tool.name)) return tool;
+      return { ...tool, run: (args, context) => {
+        if (this.store.protection.status().locked) {
+          throw new McpError("Vault locked. Use vault_open and ask the user to unlock it locally.");
+        }
+        return tool.run(args, context);
+      } };
+    });
   }
 
   close() {
     this.stop.abort();
     this.entries.clear();
-    for (const item of this.store.search(this.caller, "")) this.store.revoke(item.id, this.caller);
+    this.store.endSession(this.caller);
   }
 }
 

@@ -1,0 +1,72 @@
+// Run with node --import tsx. The native backend is real, the authentication
+// callback and the search service are local fixtures. Never use a login keychain.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { VaultStore } from "../src/vault/store.ts";
+import { VaultRequests } from "../src/vault/requests.ts";
+import { saveFromPrompt } from "../src/vault/terminal.ts";
+
+if (process.platform !== "darwin") throw new Error("Requires a macOS test account");
+const dir = mkdtempSync(join(tmpdir(), "vault-keychain-"));
+const keychainPath = join(dir, "fixture.keychain-db");
+const run = (...args) => execFileSync("/usr/bin/security", [...args, keychainPath], {
+  stdio: "ignore", timeout: 10000,
+});
+const open = () => new VaultStore(dir, { keychainPath, verify: async () => "verified" });
+let created = false;
+try {
+  run("create-keychain", "-p", "throwaway-fixture");
+  created = true;
+  run("unlock-keychain", "-p", "throwaway-fixture");
+  const key = randomUUID();
+  const owner = open();
+  assert.equal(await saveFromPrompt("sample", "brave-search", async () => key, owner), "saved");
+  const [item] = owner.list();
+  const messages = [];
+  let used = 0;
+  for (let index = 0; index < 2; index++) {
+    const store = open();
+    const session = new VaultRequests(store, async () => {}, async (url, init) => {
+      assert.equal(url, "https://api.search.brave.com/res/v1/web/search");
+      assert(new Headers(init.headers).get("X-Subscription-Token") === key);
+      used++;
+      return Response.json({ web: { results: [{ title: "Example", url: "https://example.org/" }] } });
+    });
+    const call = async (name, args = {}) => {
+      const result = await session.tools().find(t => t.name === name).run(args);
+      messages.push(result);
+      return result;
+    };
+    await assert.rejects(call("vault_search"), /locked/);
+    await store.protection.unlock();
+    assert.deepEqual(await call("vault_search"), []);
+    store.grant(item.id, session.caller);
+    assert.deepEqual(await call("vault_search"), [{ id: item.id, alias: "sample", provider: "brave-search" }]);
+    const { requestId } = await call("vault_request_access", { itemId: item.id, query: "test" });
+    session.decide(requestId, true);
+    assert.equal((await call("vault_run_action", { requestId })).results[0].title, "Example");
+    await assert.rejects(call("vault_run_action", { requestId }), /invalid-request/);
+    session.close();
+    store.protection.close();
+    assert.deepEqual(owner.list()[0].grants, []);
+  }
+  assert.equal(used, 2);
+  const replacement = randomUUID();
+  owner.rotate(item.id, replacement);
+  assert(owner.withSecret(item.id, value => value === replacement));
+  const visible = JSON.stringify([messages, owner.activity(), owner.list()]) +
+    readFileSync(join(dir, "vault", "index.json"), "utf8") +
+    readFileSync(join(dir, "vault", "secrets", "agent-vault.index.json"), "utf8");
+  assert(!visible.includes(key) && !visible.includes(replacement));
+  owner.delete(item.id);
+  assert.deepEqual(owner.list(), []);
+  owner.protection.close();
+  console.log("PASS disposable macOS Keychain, two independent MCP sessions, rotation, deletion, no fixture values in outputs or indexes");
+} finally {
+  if (created) run("delete-keychain");
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -1,5 +1,9 @@
 /** Local-only Vault. Only metadata is kept on disk. The native keystore owns values. */
+import { initialPolicy, validInterval, VaultError, VaultProtection, type Policy } from "./protection.js";
+import type { DeviceCheck } from "./device-auth.js";
+export { VaultError } from "./protection.js";
 import { expired, validDetails, type KeyDetails } from "./details.js";
+import { isProvider, operationFor, type ProviderId } from "./providers.js";
 import { randomUUID } from "node:crypto";
 import {
   lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,
@@ -13,7 +17,7 @@ import {
 export interface VaultItem {
   id: string;
   alias: string;
-  provider: "brave-search" | "generic";
+  provider: ProviderId;
   updatedAt: string;
   grants: string[];
   details?: KeyDetails;
@@ -26,13 +30,6 @@ export interface VaultEvent {
   caller: string;
 }
 
-export class VaultError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-    this.name = "VaultError";
-  }
-}
-
 interface StoredItem extends Omit<VaultItem, "grants"> {
   /** A new keystore account is staged for every rotation. Never exposed by the UI. */
   slot: string;
@@ -43,6 +40,7 @@ interface State {
   version: 1;
   items: StoredItem[];
   events: VaultEvent[];
+  protection?: Policy;
   /** Crash recovery for a staged or superseded OS account. Never an active slot. */
   retired?: string;
 }
@@ -53,7 +51,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const REQUEST_EVENTS = new Set(["approved", "denied", "expired", "success", "failed"]);
 const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "revoked", "updated"]);
 const isId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
-const isProvider = (provider: unknown) => provider === "brave-search" || provider === "generic";
 
 function isCaller(caller: string): boolean {
   return typeof caller === "string" && /^session-[0-9a-f]{16}$/.test(caller);
@@ -130,6 +127,7 @@ function readState(path: string): State {
   try {
     const data: State = JSON.parse(readFileSync(path, "utf8"));
     const valid = data.version === 1 && Array.isArray(data.items) && Array.isArray(data.events)
+      && (data.protection === undefined || (isId(data.protection.epoch) && validInterval(data.protection.minutes)))
       && data.items.every(row => isId(row.id) && isId(row.slot)
         && (row.details === undefined || validDetails(row.details))
         && validAlias(row.alias) && isProvider(row.provider) && isTimestamp(row.updatedAt)
@@ -183,9 +181,10 @@ function lock(dir: string): () => void {
   };
 }
 
-type Options = Pick<SecretBackendOptions, "platform" | "exec" | "keychainPath">;
+type Options = Pick<SecretBackendOptions, "platform" | "exec" | "keychainPath"> & { verify?: DeviceCheck };
 
 export class VaultStore {
+  readonly protection: VaultProtection;
   private readonly dir: string;
   private readonly path: string;
   private readonly native: SecretStore | null;
@@ -193,6 +192,8 @@ export class VaultStore {
   constructor(dataRoot: string, options: Options = {}) {
     this.dir = join(dataRoot, "vault");
     this.path = join(this.dir, "index.json");
+    this.protection = new VaultProtection(options.platform ?? process.platform,
+      () => this.read().protection ?? initialPolicy, options.verify);
     const backend = nativeSecretBackendId(options.platform);
     this.native = backend && backend !== "file"
       ? openSecretStore({ ...options, connectorId: SERVICE, dataRoot: this.dir, backend })
@@ -208,9 +209,46 @@ export class VaultStore {
     }
   }
 
-  private state(): State {
+  private read(): State {
     checkPath(this.dir, true);
     return readState(this.path);
+  }
+
+  private state(): State {
+    const state = this.read();
+    this.protection.requireOpen(state.protection ?? initialPolicy);
+    return state;
+  }
+
+  /** Persist revocation, never authentication. Even an in-flight prompt
+   * started in another process must not reopen a manually locked Vault. */
+  lockAll(minutes?: unknown) {
+    if (minutes !== undefined && !validInterval(minutes)) throw new VaultError("invalid-input");
+    if (!this.protection.status().method) throw new VaultError("verification-unavailable");
+    try {
+      this.exclusiveRaw(state => {
+        const previous = state.protection ?? initialPolicy;
+        if (minutes !== undefined) this.protection.requireOpen(previous);
+        state.protection = { epoch: randomUUID(), minutes: minutes ?? previous.minutes };
+        writePrivateJson(this.path, state);
+      });
+    } finally { this.protection.invalidate(); }
+  }
+
+  /** Session cleanup is allowed even after expiry. It cannot read or grant access. */
+  endSession(caller: string) {
+    if (!isCaller(caller)) throw new VaultError("invalid-caller");
+    this.exclusiveRaw(state => {
+      let changed = false;
+      for (const item of state.items) {
+        if (!Object.hasOwn(item.grantedAt, caller)) continue;
+        delete item.grantedAt[caller];
+        item.updatedAt = nextRevision(item.updatedAt);
+        append(state, "revoked", item.id, caller);
+        changed = true;
+      }
+      if (changed) writePrivateJson(this.path, state);
+    });
   }
 
   /** The SDK honors a recorded backend on reads. Never accept a file override. */
@@ -230,19 +268,26 @@ export class VaultStore {
     return this.native;
   }
 
-  private exclusive<T>(use: (state: State) => T): T {
+  private exclusiveRaw<T>(use: (state: State) => T): T {
     try {
       checkPath(this.dir, true);
       mkdirSync(this.dir, { recursive: true, mode: 0o700 });
       const release = lock(join(this.dir, "write.lock"));
       try {
-        return use(this.state());
+        return use(this.read());
       } finally { release(); }
     } catch (err) {
       if (err instanceof VaultError) throw err;
       // No backend-specific stderr or OS details cross the Vault boundary.
       throw new VaultError("store-failed");
     }
+  }
+
+  private exclusive<T>(use: (state: State) => T): T {
+    return this.exclusiveRaw(state => {
+      this.protection.requireOpen(state.protection ?? initialPolicy);
+      return use(state);
+    });
   }
 
   private update<T>(change: (state: State) => T): T {
@@ -321,6 +366,7 @@ export class VaultStore {
       writePrivateJson(this.path, { ...state, retired: slot });
       try {
         native.set(slot, value);
+        this.protection.requireOpen(state.protection ?? initialPolicy);
         if (!previous) state.items.push(item);
         item.slot = slot;
         item.updatedAt = nextRevision(item.updatedAt);
@@ -386,11 +432,14 @@ export class VaultStore {
   }
 
   /** Internal to an approved provider action. Never return credentials over MCP. */
-  withSecret<T>(id: string, fn: (value: string) => T, approval?: { caller: string; updatedAt: string }): T {
+  withSecret<T>(id: string, fn: (value: string) => T, approval?: {
+    caller: string; updatedAt: string; provider?: ProviderId;
+  }): T {
     return this.exclusive(state => {
       const item = itemOf(state, id);
       if (expired(item.details)) throw new VaultError("key-expired");
-      if (approval && (item.provider !== "brave-search" || !isCaller(approval.caller)
+      if (approval && (!operationFor(item.provider) || !isCaller(approval.caller)
+        || (approval.provider !== undefined && approval.provider !== item.provider)
         || !Object.hasOwn(item.grantedAt, approval.caller)
         || item.grantedAt[approval.caller] !== approval.updatedAt)) {
         throw new VaultError("access-changed");
@@ -402,6 +451,7 @@ export class VaultStore {
         throw new VaultError("backend-unavailable");
       }
       if (!value) throw new VaultError("not-found");
+      this.protection.requireOpen(state.protection ?? initialPolicy);
       return fn(value);
     });
   }
