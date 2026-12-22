@@ -32,6 +32,8 @@ flowchart TB
 
 공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.6`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
 
+같은 패키지 폴더를 Claude Code 플러그인과 Agent Plugins 형식(Codex 등)으로도 설치할 수 있다. 두 매니페스트는 플러그인 루트 기준 경로로 `dist/mcp.js`를 실행하므로 특정 컴퓨터의 절대 경로에 의존하지 않는다. 버전을 올릴 때는 `package.json`, `.claude-plugin/plugin.json`, `plugin.json`을 함께 바꾼다. 세 값이 다르면 패키지 검사가 실패한다. [설치 방법](../packages/agent-vault/README.md#install-as-a-plugin)을 참고한다.
+
 ## 같은 키를 다른 호스트에서 쓰는 과정
 
 1. OMP가 `vault_request_save`로 공개 별칭과 서비스를 제안한다. 사용자가 로컬 창에 입력한 값은 OS 저장소에 들어간다. OMP는 `vault_request_status`로 처리 상태를 확인한다. 지원되는 확장에서는 `vault_save_local`로 비공개 입력을 직접 시작할 수도 있다.

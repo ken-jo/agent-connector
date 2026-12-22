@@ -11,6 +11,22 @@ From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --wo
 3. Run `agent-vault config` to print a local registration using absolute paths for hosts with an `mcpServers` object. For other hosts, configure the stdio command `agent-vault-mcp` or `agent-vault mcp`. Register one server per host. Restart the host after updating.
 4. Ask the agent to open Vault. Share an alias in that session's window. Approve each supported action separately, after reviewing the destination and exact request. Close the host to end its session.
 
+## Install as a plugin
+
+The package folder is also a plugin for Claude Code and for hosts that read [Agent Plugins](https://agent-plugins.org), such as Codex. The host starts the MCP server from its own plugin folder, so step 3 above is not needed. After installing the archive, add its folder as a marketplace.
+
+```sh
+VAULT="$(npm root -g)/@ken-jo/agent-vault"
+# Claude Code
+claude plugin marketplace add "$VAULT"
+claude plugin install agent-vault@ken-jo
+# Codex
+codex plugin marketplace add "$VAULT"
+codex plugin add agent-vault@ken-jo
+```
+
+Node.js 22 or newer must be on the host's `PATH`. Restart the host afterwards. If the host already has an Agent Vault server, including one added by Agent Connector, remove that registration first so the tools are not listed twice. Every installation uses the same local data and OS keystore. Removing the plugin leaves saved entries in place.
+
 ### Mac setup
 
 The first `agent-vault doctor` or device authentication compiles the bundled Objective-C source with Apple's tools and signs the helper locally. No installation script runs a compiler. If you see `tools-required`, run `xcode-select --install` in Terminal, complete the [Command Line Tools installation](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools), then retry. You do not need a Developer ID certificate or Rust.

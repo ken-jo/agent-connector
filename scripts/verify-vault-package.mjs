@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -49,6 +49,10 @@ function command(bin, ...args) {
 }
 
 function checkMcp(version, bin, ...args) {
+  checkServer(version, ...command(bin, ...args));
+}
+
+function checkServer(version, executable, args) {
   const messages = [
     { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {},
       clientInfo: { name: "vault-package-test", version: "1" } } },
@@ -57,7 +61,7 @@ function checkMcp(version, bin, ...args) {
     { id: 3, method: "tools/call", params: { name: "vault_search", arguments: { query: "" } } },
   ];
   const input = messages.map(row => JSON.stringify({ jsonrpc: "2.0", ...row }) + "\n").join("");
-  const output = execFileSync(...command(bin, ...args), { ...options, input });
+  const output = execFileSync(executable, args, { ...options, input });
   const replies = output.trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(replies.map(r => r.id), [1, 2, 3]);
   const [hello, list, search] = replies.map(r => r.result);
@@ -86,6 +90,33 @@ function checkMcp(version, bin, ...args) {
   assert.equal(search.isError, locked);
   if (locked) assert.match(search.content[0].text, /vault locked/i);
   else assert.deepEqual(JSON.parse(search.content[0].text), []);
+}
+
+// Hosts copy a plugin into their own cache and expand only the root token.
+// Run from a relocated copy so a path from this machine cannot go unnoticed.
+function checkPlugin(version) {
+  const plugin = join(root, "plugin cache", "agent-vault");
+  cpSync(installed, plugin, { recursive: true });
+  const read = path => JSON.parse(readFileSync(join(plugin, path), "utf8"));
+  const claude = read(".claude-plugin/plugin.json");
+  const portable = read("plugin.json");
+  for (const [host, manifest, servers, token] of [
+    ["Claude Code", claude, claude.mcpServers, "${CLAUDE_PLUGIN_ROOT}"],
+    ["Agent Plugins", portable, read("mcp.json").mcpServers, "${PLUGIN_ROOT}"],
+  ]) {
+    assert.equal(manifest.name, "agent-vault", host);
+    assert.equal(manifest.version, version, host + " plugin version must match package.json");
+    assert.deepEqual(Object.keys(servers), ["agent-vault"], host);
+    const { command: executable, args } = servers["agent-vault"];
+    assert.equal(executable, "node", host);
+    assert.deepEqual(args, [token + "/dist/mcp.js"], host);
+    checkServer(version, process.execPath, args.map(arg => arg.replace(token, plugin)));
+  }
+  for (const path of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
+    const { name, plugins } = read(path);
+    assert.equal(name, "ken-jo", path);
+    assert.deepEqual(plugins.map(p => [p.name, p.source]), [["agent-vault", "./"]], path);
+  }
 }
 
 async function checkUI() {
@@ -223,6 +254,9 @@ try {
   checkMcp(candidate.version, "agent-vault", "mcp");
   checkMcp(candidate.version, "agent-vault-mcp");
   console.log("PASS offline install, MCP config and both entry points", candidate.version, candidate.size, "bytes");
+
+  checkPlugin(candidate.version);
+  console.log("PASS relocated Claude Code and Agent Plugins servers");
 
   // A synthetic predecessor exercises npm replacement and an existing family
   // index, without claiming compatibility with an unreleased older binary.

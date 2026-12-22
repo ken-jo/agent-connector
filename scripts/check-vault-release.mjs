@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const pkg = fileURLToPath(new URL("../packages/agent-vault/", import.meta.url));
 const nativeFiles = ["Info.plist", "agent-vault-auth.m"];
+const pluginFiles = [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "mcp.json", "plugin.json"];
 // A candidate is for testing only. npm lifecycle hooks always require evidence.
 const candidate = process.argv[2] === "--candidate" && process.env.npm_command !== "publish";
 const output = process.argv[2] === "--output" || candidate ? process.argv[3] : undefined;
@@ -34,8 +35,8 @@ try {
   }
   const shipped = nativeFiles.map(file => "dist/native/" + file);
   requireCheck(["LICENSE", "NOTICE", "README.md", "dist/cli.js", "dist/mcp.js", "dist/omp.js", "dist/pi.js", ...shipped,
-    "dist/vault/ui/index.html", "dist/vault/ui/jsQR.js", "dist/vault/jsQR-LICENSE", "connector.mjs"].every(path => paths.includes(path)), "required assets");
-  requireCheck(paths.every(path => shipped.includes(path) || /^(?:LICENSE|NOTICE|README\.md|package\.json|connector\.mjs|dist\/(?:(?:cli|mcp|omp|pi|chunk-[A-Z0-9]+)\.js|local\/ui\/local\.(?:js|css)|vault\/jsQR-LICENSE|vault\/ui\/(?:jsQR\.js|index\.html|vault\.(?:js|css))))$/.test(path)), "distribution file allowlist");
+    "dist/vault/ui/index.html", "dist/vault/ui/jsQR.js", "dist/vault/jsQR-LICENSE", "connector.mjs", ...pluginFiles].every(path => paths.includes(path)), "required assets");
+  requireCheck(paths.every(path => shipped.includes(path) || pluginFiles.includes(path) || /^(?:LICENSE|NOTICE|README\.md|package\.json|connector\.mjs|dist\/(?:(?:cli|mcp|omp|pi|chunk-[A-Z0-9]+)\.js|local\/ui\/local\.(?:js|css)|vault\/jsQR-LICENSE|vault\/ui\/(?:jsQR\.js|index\.html|vault\.(?:js|css))))$/.test(path)), "distribution file allowlist");
   if (!candidate) {
     const evidence = process.env.VAULT_RELEASE_EVIDENCE
       ? JSON.parse(readFileSync(process.env.VAULT_RELEASE_EVIDENCE, "utf8")) : {};

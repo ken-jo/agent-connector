@@ -1,0 +1,12 @@
+{
+  "name": "ken-jo",
+  "description": "Agent Vault by KenJo",
+  "owner": { "name": "KenJo" },
+  "plugins": [
+    {
+      "name": "agent-vault",
+      "source": "./",
+      "description": "A local key vault and dedicated MCP server for user-approved agent actions."
+    }
+  ]
+}
