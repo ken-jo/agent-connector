@@ -79,7 +79,7 @@
     "packages/agent-vault"
   ],
   "scripts": {
-    "build": "tsup && node scripts/build-vault-auth.mjs dist",
+    "build": "tsup",
     "dev": "tsx src/cli/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

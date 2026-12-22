@@ -36,7 +36,9 @@ export async function runVault(argv: string[], { print, fail, version }: Output)
     const method = deviceMethod(process.platform);
     const verification = method ? await checkDevice(new AbortController().signal, true) : "unsupported";
     const tlsVerification = process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0";
-    print(JSON.stringify({ backend, available, method, verification, browser: canOpenBrowser(), tlsVerification }));
+    const fix = verification === "tools-required" ? "Install Apple Command Line Tools with xcode-select --install, then retry."
+      : verification === "build-failed" ? "Check Apple Command Line Tools and the private cache in ~/Library/Caches/ai.agent-connector.vault.auth, then retry." : undefined;
+    print(JSON.stringify({ backend, available, method, verification, fix, browser: canOpenBrowser(), tlsVerification }));
     return available && (!method || verification === "available") && tlsVerification ? 0 : 1;
   }
   if (command === "lock") {

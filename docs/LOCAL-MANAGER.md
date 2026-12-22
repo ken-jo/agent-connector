@@ -10,6 +10,11 @@ The [independent package](../packages/agent-vault/README.md) includes its own CL
 
 Run `agent-vault doctor` to check the environment, `agent-vault` to manage keys, or `agent-vault config` to print a registration. On macOS and supported Windows 11 desktops, unlock the requesting window to share an alias or approve an action. The initial unlock lasts five minutes. `agent-vault lock` invalidates all current sessions sharing this data path at their next check.
 
+Both packages include the same Objective-C authentication source. On macOS,
+the first device check or `doctor` builds and locally signs the app in your
+user cache. Follow the [Mac setup guide](../packages/agent-vault/README.md#mac-setup)
+if Apple Command Line Tools are missing. Windows continues to use Windows Hello.
+
 ## Start with npm
 
 With Node.js and npm installed, choose one command and run it in your own terminal.

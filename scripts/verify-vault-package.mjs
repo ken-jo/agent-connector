@@ -2,12 +2,12 @@
 // Run after building packages/agent-vault. Only installed bins are exercised.
 // No provider traffic, OS prompts, key values or real host configurations.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -120,11 +120,18 @@ try {
   mkdirSync(join(data, "vault"), { recursive: true });
   mkdirSync(project);
   writeFileSync(join(project, "package.json"), '{"private":true}');
-  const candidate = pack(source);
+  const tarball = process.argv[2] ? resolve(process.argv[2]) : undefined;
+  const candidate = tarball ? {
+    ...JSON.parse(npm("pack", tarball, "--json", "--dry-run"))[0], path: tarball,
+  } : pack(source);
+  assert.equal(candidate.name, name);
+  assert.equal(candidate.version, JSON.parse(readFileSync(join(source, "package.json"), "utf8")).version);
   const files = candidate.files.map(file => file.path);
   for (const path of ["LICENSE", "NOTICE", "README.md", "connector.mjs", "dist/cli.js", "dist/mcp.js"]) {
     assert(files.includes(path), "Missing installed asset " + path);
   }
+  assert.deepEqual(files.filter(path => path.startsWith("dist/native/")).sort(),
+    ["dist/native/Info.plist", "dist/native/agent-vault-auth.m"]);
   assert(!files.some(path => path.startsWith("dist/manager/")), "Manager assets are not part of Vault");
   npm("install", candidate.path);
   const pkg = manifest();
@@ -139,14 +146,44 @@ try {
     command: process.execPath, transport: "stdio", args: [realpathSync(join(installed, "dist/mcp.js"))],
   });
   if (process.platform === "darwin") {
-    const bundle = join(installed, "dist/native/Agent Vault.app");
+    const cache = join(home, "Library/Caches/ai.agent-connector.vault.auth");
+    assert(!existsSync(cache), "Installing the package must not run a compiler");
+    const doctor = (expected = ["available", "unavailable"]) => {
+      const result = spawnSync(...command("agent-vault", "doctor"), options);
+      assert.equal(result.signal, null);
+      const status = JSON.parse(result.stdout);
+      // CI and headless Macs may have no enrolled device.
+      assert(expected.includes(status.verification), status.verification);
+    };
+    doctor();
+    const entries = readdirSync(cache);
+    assert.equal(entries.length, 1);
+    assert.match(entries[0], /^[a-f0-9]{64}$/);
+    const bundle = join(cache, entries[0], "Agent Vault.app");
     const helper = join(bundle, "Contents/MacOS/Agent Vault");
     accessSync(helper, constants.X_OK);
     execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures", bundle], options);
     for (const field of ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"]) {
       assert.equal(execFileSync("/usr/bin/plutil", ["-extract", field, "raw", join(bundle, "Contents/Info.plist")], options).trim(), "Agent Vault");
     }
-    execFileSync("/usr/bin/lipo", [helper, "-verify_arch", "arm64", "x86_64"], options);
+    execFileSync("/usr/bin/lipo", [helper, "-verify_arch", process.arch === "arm64" ? "arm64" : "x86_64"], options);
+    const built = statSync(helper);
+    doctor();
+    assert.equal(statSync(helper).ino, built.ino);
+    assert.equal(statSync(helper).mtimeMs, built.mtimeMs);
+    assert.deepEqual(readdirSync(cache), entries);
+    const marker = join(cache, entries[0], "digest");
+    const digest = readFileSync(marker);
+    writeFileSync(marker, "incomplete");
+    doctor(["build-failed"]);
+    writeFileSync(marker, digest);
+    const objc = join(installed, "dist/native/agent-vault-auth.m");
+    const original = readFileSync(objc);
+    writeFileSync(objc, original.toString() + "\n");
+    doctor();
+    assert.equal(readdirSync(cache).length, 2, "Changed source must use a new build");
+    writeFileSync(objc, original);
+    console.log("PASS installed Mac build, signature, name, reuse, rejected digest and source invalidation");
   }
   assert.equal(execFileSync(...command("agent-vault", "--version"), options).trim(), candidate.version);
   for (const host of ["omp", "pi"]) {

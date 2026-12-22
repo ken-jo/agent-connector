@@ -29,7 +29,7 @@ flowchart TB
     sdk["Agent Connector SDK"] -.->|호스트에 전용 MCP 등록 지원| host
 ```
 
-공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.2`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
+공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.3`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
 
 ## 같은 키를 다른 호스트에서 쓰는 과정
 
@@ -60,7 +60,7 @@ flowchart TB
 
 | 검증 항목 | 공개 목표 | 후보판에서 확인한 결과 |
 | --- | --- | --- |
-| 저장소, SDK, Vault, Manager, 문서 회귀 | 대상 전부 통과 | 34개 파일, 중복 제외 350건. 샌드박스에서 생략된 macOS 키체인 2건은 별도 실행 |
+| 저장소, SDK, Vault, Manager, 문서 회귀 | 대상 전부 통과 | 34개 파일, 중복 제외 352건. 샌드박스에서 생략된 macOS 키체인 2건은 별도 실행 |
 | 잠금 상태 데이터 작업 | 플랫폼별 12/12 차단 | macOS·Windows 각각 12/12, 인증과 저장소 대체 |
 | 브라우저 화면 | 7/7 | Chrome 7/7. 320px 화면, QR 등록, 코드 갱신, 취소, 자동 잠금, 잠금 실패, 연결 복구 포함. 합성 API 사용 |
 | 인증 코드 | 표준 벡터 일치, MCP에 코드 노출 0건 | 회귀 검사 중 23건 통과. 임시 Mac 키체인과 테스트 계정으로 잠금 해제와 코드 표시 실기기 인증 2/2, 인증창의 제품명·계정 별칭과 MCP 상태 응답 확인. Windows 실기기 미검증 |
@@ -70,14 +70,22 @@ flowchart TB
 | 독립 배포 | 각 OS에서 설치, 업데이트, 제거 | Mac 3/3, Windows 0/3. 가상 이전 버전과 기존 형식 인덱스로 업데이트 후 보존 확인 |
 | 호스트 간 권한 분리 | OMP에서 저장한 뒤 Claude Code와 Codex 각 4개 동작 | 임시 Mac 키체인과 MCP 세션 2개에서 공유 전 비공개, 공유 후 검색, 승인 1회, 재사용 거부 확인. 실호스트 간 전체 흐름은 0/8 |
 | 비밀값 노출 | 가상 키 노출 0회 | 임시 키체인 테스트의 MCP 응답, 활동, 메타데이터, OS 저장소 인덱스에서 0회. 전체 실호스트 대화 기록 검증은 남음 |
-| 배포 서명 | Universal 2, Developer ID 서명, 공증 | arm64·x86_64 임시 서명만 확인. [Apple 배포용 서명과 공증](https://developer.apple.com/developer-id/) 필요 |
+| Mac 로컬 빌드 | 소스만 배포하고 첫 실행 시 빌드 | Objective-C 소스, 앱 이름, 로컬 서명과 캐시 재사용 확인. Mac 실기기에서 잠금 해제와 코드 표시 성공 |
+| npm 출처 증명 | 검증한 파일과 공개한 파일 일치 | 전용 GitHub Actions와 SHA-256 검사 구성. 레지스트리 등록과 실제 증명 발급은 공개 시 확인 |
 
 ## 재현 및 출시 전 확인
 
-- 소스 루트에서 `npm ci`, `npm run typecheck`, `npm run build`, `npm run verify:vault`를 실행한다. 독립 배포 파일은 macOS에서 만든다. Windows와 Linux에서 빌드하면 Mac 인증 도우미가 빠진다. 빌드된 패키지의 설치 방법은 [독립 패키지 가이드](../packages/agent-vault/README.md)에 있다.
+- 소스 루트에서 `npm ci`, `npm run typecheck`, `npm run build`, `npm run verify:vault`를 실행한다. 독립 패키지와 통합 패키지 모두 Mac 인증 앱의 Objective-C 소스와 Info.plist를 포함한다. Mac에서 처음 기기 인증을 요청하거나 `agent-vault doctor`를 실행하면 사용자 캐시에 앱을 빌드하고 로컬 서명한다. 빌드된 패키지의 설치 방법은 [독립 패키지 가이드](../packages/agent-vault/README.md)에 있다.
 - 회귀 검사는 `npx vitest run --pool=forks --poolOptions.forks.singleFork=true tests/manager tests/local tests/vault tests/sdk tests/core/secrets.test.ts tests/core/define-connector-secrets.test.ts tests/core/package-secrets.test.ts tests/core/installer-secrets.test.ts tests/core/spawn-secrets.test.ts tests/docs/platform-drift.test.ts tests/docs/hook-event-drift.test.ts tests/docs/readme-facts.test.ts`로 실행한다. macOS에서 심볼릭 링크인 /var를 피하려면 TMPDIR을 /private/tmp로 지정한다.
 - `npm ci --prefix site` 후 `node --test tests/vault/ui.browser.mjs`로 Chrome 화면을 검사한다. `node scripts/verify-vault-hosts.mjs`는 기기에 설치한 호스트 3개, 임시 프로필, 로컬 모의 모델을 사용한다. 실제 모델 추론 결과로 계산하지 않는다.
 - `node --import tsx scripts/verify-vault-keychain.mjs`는 임시 macOS 키체인에서 가상 키로 저장, 공유, 실행, 교체, 삭제와 인증 코드 요청을 검증한다. 기본 실행은 기기 인증과 외부 응답을 모의 처리한다. `--device`를 붙이면 인증 코드 검사에서 사용자가 잠금 해제와 코드 표시를 기기에서 각각 승인한다.
 - `node scripts/verify-vault-device.mjs approve`는 사용자 본인이 운영체제 인증창에서 승인한 뒤 새 프로세스의 잠금과 기존 프로세스의 1분 후 재잠금을 확인한다. `cancel`은 사용자가 취소하고 `timeout`은 약 1분간 조작하지 않는다. 테스트는 임시 폴더만 사용한다.
-- 독립 패키지 출시 시 `VAULT_MAC_SIGN_IDENTITY`로 배포용 인증서를 지정해 빌드한다. 공증과 실기기 검증을 마친 동일한 배포본에 대해 `node scripts/check-vault-release.mjs`를 실행한다. 재빌드하면 해시를 다시 확인한다. CI의 세 OS 검사만으로 실제 사용자 인증 성공을 판정하지 않는다.
-- 검토 기록은 저장소 밖의 JSON 파일로 두고 `VAULT_RELEASE_EVIDENCE`에 절대 경로를 지정한다. `version`과 `sha256`은 검사에 표시된 버전과 아카이브 해시다. `notarization`, `macosDevice`, `windowsDevice`, `windowsInstall`, `crossHost`, `privacy`, `regression`에 검토 완료한 결과의 참조를 기록한다. 스크립트는 서명과 파일 목록, 해시 일치와 참조 존재를 검사한다. 실제 참조 내용은 담당자가 검토해야 한다. 키, 실행 링크, 사용자 인증 정보를 기록하지 않는다.
+
+## 무료 배포와 출처 검증
+
+Mac에 개발 도구가 없다면 `xcode-select --install`로 [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)를 설치한다. 앱은 `~/Library/Caches/ai.agent-connector.vault.auth` 아래에 생성한다. 소스, 컴파일 옵션, CPU 아키텍처가 바뀌면 새로 빌드한다. 캐시가 손상되거나 빌드가 실패하면 인증을 중단한다. 로컬 서명은 개발자 신원을 증명하지 않는다. [npm Provenance](https://docs.npmjs.com/generating-provenance-statements/)의 검증 범위는 배포한 패키지까지다.
+
+1. [공통 패키지 검사](../.github/workflows/vault-package.yml)에서 Linux가 만든 `vault.tgz` 한 개를 Mac, Windows, Linux에 설치한다. 각 작업은 SHA-256을 비교한다. 로컬에서는 `npm run build:vault`, `node scripts/check-vault-release.mjs --candidate vault.tgz`, `node scripts/verify-vault-package.mjs vault.tgz`로 재현한다. 후보판 검사는 공개 승인을 대신하지 않는다.
+2. 독립 패키지 `@ken-jo/agent-vault`의 [npm Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)를 GitHub Actions, 소유자 `ken-jo`, 저장소 `agent-connector`, 파일 `vault-release.yml`, 허용 작업 `npm publish`로 설정한다. 최초 공개 전에는 npm에서 패키지 이름과 게시 권한을 먼저 확보한다. 통합 패키지는 기존 `release.yml`을 유지한다.
+3. 동일 후보판에서 직접 검토한 결과를 JSON으로 정리한다. `version`, `sha256`은 검사한 배포본의 버전과 해시다. `macosDevice`, `windowsDevice`, `windowsInstall`, `crossHost`, `privacy`, `regression`에는 실제 검토 기록의 참조만 쓴다. 키, 인증 정보, 비공개 실행 링크를 넣지 않는다. 로컬에서는 환경변수 `VAULT_RELEASE_EVIDENCE`로 이 JSON 파일 경로를 전달하고 `node scripts/check-vault-release.mjs`를 실행한다. GitHub에서는 같은 이름의 저장소 Actions 변수에 JSON 내용을 설정한다.
+4. 배포 승인 후 패키지 버전과 맞는 `vault-v<버전>` 태그를 푸시하면 [독립 배포 워크플로](../.github/workflows/vault-release.yml)가 시작된다. 검토 기록, 버전, 해시, 플랫폼별 검사에 통과한 파일만 OIDC와 `--provenance`로 게시한다. 시험판은 `next`, 정식판은 `latest`를 사용한다. PR에서는 배포하지 않는다. 공개 후 npm에서 출처 증명과 연결된 커밋을 확인한다.

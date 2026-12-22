@@ -27,6 +27,8 @@ const errors = new Map(Object.entries({
   "verification-cancelled": "Device verification was cancelled.",
   "invalid-authenticator": "Check the Base32 setup key or TOTP QR code. Choose an alias that contains no secret.",
   "display-expired": "The private display expired. Verify again to show a new code.",
+  "tools-required": "Install Apple Command Line Tools with xcode-select --install in Terminal, then retry.",
+  "build-failed": "The local Mac authentication app could not be built or verified. Run Vault doctor to check the setup.",
   "verification-unavailable": "Device verification did not finish. Check your sign-in settings and try again.",
   "vault-locked": "Unlock Vault and try again.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
@@ -340,6 +342,7 @@ function showLock(data) {
   $("unavailable").hidden = true;
   document.title = "Locked · Agent Vault";
   const method = data.protection.method === "macos" ? "Touch ID or your Mac login" : "Windows Hello";
+  $("unlock").dataset.method = data.protection.method;
   $("unlock-help").textContent = "Use " + method + " to unlock this session for " +
     data.protection.minutes + (data.protection.minutes === 1 ? " minute." : " minutes.");
   $("return-manager").hidden = !data.manager;
@@ -366,13 +369,13 @@ async function protect(verb, body = {}) {
   revision++;
   const manager = state?.manager;
   $("unlock").disabled = true;
-  $("unlock").textContent = "Waiting for your device…";
+  $("unlock").textContent = $("unlock").dataset.method === "macos" ? "Preparing Mac authentication…" : "Waiting for your device…";
   $("unlock-error").hidden = true;
   $("lock").disabled = $("interval").disabled = true;
   submit.disabled = true;
   try {
     const res = await localFetch("/api/vault/" + verb, { method: "POST", body: JSON.stringify(body),
-      signal: AbortSignal.timeout(verb === "unlock" ? 65000 : 10000) });
+      signal: AbortSignal.timeout(verb === "unlock" ? 100000 : 10000) });
     const result = await res.json();
     if (!res.ok || !result.ok) throw new Error(result.error);
     if (result.protection.locked) showLock({ manager, protection: result.protection });
@@ -756,7 +759,7 @@ async function reveal(item, request) {
   try {
     const body = request ? { requestId: request.id } : { id: item.id, revision: item.updatedAt };
     const response = await localFetch("/api/vault/show-code", {
-      method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(65000),
+      method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(100000),
     });
     const data = await response.json();
     if (before !== revision || !dialog.open || !state) return;

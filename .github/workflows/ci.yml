@@ -76,27 +76,9 @@ jobs:
   vault-package:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run verify:vault
-      - if: runner.os == 'macOS'
-        run: node --import tsx scripts/verify-vault-keychain.mjs
-      - if: runner.os == 'Linux'
-        run: |
-          npm ci --prefix site
-          node --test tests/vault/ui.browser.mjs
+    uses: ./.github/workflows/vault-package.yml
 
   site:
     runs-on: ubuntu-latest

@@ -1,9 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { authenticateDevice, checkDevice, deviceMethod } from "../../src/vault/device-auth.js";
+import { initialPolicy, VaultProtection } from "../../src/vault/protection.js";
 
 // Never display a native prompt in unit tests, even on enrolled devices.
 const run = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execFile: run }));
+const helper = vi.hoisted(() => vi.fn().mockResolvedValue({ executable: "/cache/Agent Vault.app/Contents/MacOS/Agent Vault" }));
+vi.mock("../../src/vault/mac-helper.js", () => ({ macHelper: helper }));
 const originalPlatform = process.platform;
 function platform(value: NodeJS.Platform) {
   Object.defineProperty(process, "platform", { value, configurable: true });
@@ -29,6 +32,16 @@ it("skips unsupported platforms and aborted device requests", async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
+it.each(["tools-required", "build-failed"])("keeps Vault locked when Mac setup returns %s", async error => {
+  platform("darwin");
+  const protection = new VaultProtection("darwin", () => initialPolicy);
+  helper.mockResolvedValueOnce({ error });
+  await expect(protection.unlock()).rejects.toMatchObject({ code: error });
+  expect(protection.status().locked).toBe(true);
+  expect(run).not.toHaveBeenCalled();
+  protection.close();
+});
+
 it.each(["win32", "darwin"] as const)("isolates %s probe and verification commands", async os => {
   platform(os);
   vi.stubEnv("VAULT_TEST_SENTINEL", "must-not-enter-helper");
@@ -42,7 +55,7 @@ it.each(["win32", "darwin"] as const)("isolates %s probe and verification comman
     expect(options.env).not.toHaveProperty("VAULT_TEST_SENTINEL");
     expect(options).toMatchObject({ signal, timeout: 60_000, maxBuffer: 32_768 });
     if (os === "darwin") {
-      expect(exe.replaceAll("\\", "/")).toMatch(/\/dist\/native\/Agent Vault\.app\/Contents\/MacOS\/Agent Vault$/);
+      expect(exe.replaceAll("\\", "/")).toMatch(/\/cache\/Agent Vault\.app\/Contents\/MacOS\/Agent Vault$/);
       expect(args).toEqual([index ? "--verify" : "--probe"]);
     } else {
       expect(exe).toMatch(/\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i);

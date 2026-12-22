@@ -1,12 +1,11 @@
 import { build } from "esbuild";
-import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // During npm publish, ship the exact build checked by prepublishOnly.
-// Recompiling would invalidate both the reviewed digest and notarization.
+// Rebuilding would invalidate the reviewed digest.
 if (process.env.npm_lifecycle_event === "prepack" && process.env.npm_command === "publish") {
   await import("./check-vault-release.mjs");
   process.exit(process.exitCode ?? 0);
@@ -37,5 +36,8 @@ for (const name of ["local", "vault"]) {
 copyFileSync(join(root, "node_modules/jsqr/dist/jsQR.js"), join(outdir, "vault/ui/jsQR.js"));
 copyFileSync(join(root, "node_modules/jsqr/LICENSE"), join(outdir, "vault/jsQR-LICENSE"));
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(join(root, file), join(pkg, file));
-execFileSync(process.execPath, [join(root, "scripts/build-vault-auth.mjs"), outdir], { stdio: "inherit" });
+mkdirSync(join(outdir, "native"));
+for (const file of ["Info.plist", "agent-vault-auth.m"]) {
+  copyFileSync(join(root, "src/vault/native", file), join(outdir, "native", file));
+}
 console.log("Built @ken-jo/agent-vault · standalone CLI and MCP · no runtime packages");

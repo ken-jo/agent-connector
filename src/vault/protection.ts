@@ -105,6 +105,7 @@ export class VaultProtection {
       const policy = this.policy();
       this.sync(policy);
       if (controller.signal.aborted || result === "cancelled") throw new VaultError("verification-cancelled");
+      if (result === "tools-required" || result === "build-failed") throw new VaultError(result);
       if (result !== "verified") throw new VaultError("verification-unavailable");
       if (purpose === "confirm") return this.status();
       const duration = policy.minutes * 60_000;

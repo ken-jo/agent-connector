@@ -1,16 +1,9 @@
 import { execFile } from "node:child_process";
 import { win32 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { macHelper } from "./mac-helper.js";
 
-export type DeviceResult = "verified" | "cancelled" | "unavailable";
+export type DeviceResult = "verified" | "cancelled" | "unavailable" | "tools-required" | "build-failed";
 export type DeviceCheck = (signal: AbortSignal, purpose?: "unlock" | "confirm", alias?: string) => Promise<DeviceResult>;
-
-// Both package bundles put the shared JS chunk at the root of dist.
-// Source runs reuse that build. Never resolve the helper via PATH or cwd.
-const macHelper = fileURLToPath(new URL(
-  (import.meta.url.endsWith(".ts") ? "../../dist/" : "./") + "native/Agent Vault.app/Contents/MacOS/Agent Vault",
-  import.meta.url,
-));
 
 // Windows PowerShell 5.1 projects WinRT types. Desktop callers must supply
 // their own HWND. The two IIDs are from UserConsentVerifierInterop.h and
@@ -97,7 +90,13 @@ export async function checkDevice(signal: AbortSignal, probe = false, alias?: st
   if (confirm && (probe || !alias.trim() || alias.length > 96 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(alias))) return "unavailable";
   const isMac = process.platform === "darwin";
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
-  const exe = isMac ? macHelper : win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  let exe = win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  if (isMac) {
+    const helper = await macHelper(signal);
+    if (helper.error) return helper.error;
+    if (signal.aborted) return "cancelled";
+    exe = helper.executable;
+  }
   const args = isMac ? [probe ? "--probe" : confirm ? "--show-code" : "--verify"]
     : ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command",
       "$probe = $" + probe + "\n$showCode = $" + confirm + "\n" + windows];

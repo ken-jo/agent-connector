@@ -38,11 +38,7 @@ concurrency:
 jobs:
   release:
     if: github.event_name != 'push' || github.actor != 'github-actions[bot]'
-    # The family CLI includes Vault. Build its universal macOS helper alongside the JS.
-    runs-on: macos-latest
-    env:
-      # The installer rejects symlinks in output paths, including macOS /var.
-      TMPDIR: /private/tmp
+    runs-on: ubuntu-latest
     steps:
       - name: Resolve release mode
         id: resolve

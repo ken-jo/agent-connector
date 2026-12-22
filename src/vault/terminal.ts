@@ -9,7 +9,7 @@ export const inputMessages: Record<PrivateInputStatus, string> = {
   unavailable: "OS key store unavailable.",
   duplicate: "Alias already exists. Choose a different alias.",
   busy: "Another Vault prompt is active.",
-  failed: "Could not save the key. Check the local Vault.",
+  failed: "Could not save the key. Run Vault doctor to check local storage and device support.",
 };
 
 export async function saveFromPrompt(
