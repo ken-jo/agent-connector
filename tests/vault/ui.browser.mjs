@@ -172,3 +172,61 @@ test("a server-side lock immediately removes private input without a second subm
   await assertClean(page);
   assert.deepEqual(api.requests, ["create"]);
 });
+
+test("imports a synthetic TOTP QR locally and never displays the setup key", async t => {
+  const { page, open } = await fixture(t);
+  const setup = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  await page.route("**/jsQR.js", route => route.fulfill({
+    path: fileURLToPath(new URL("../../node_modules/jsqr/dist/jsQR.js", import.meta.url)),
+  }));
+  let saved;
+  await page.route("**/api/vault/create", route => {
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  await page.locator('a[href="#authenticator"]').click();
+  await page.locator("#add-account").click();
+  await page.getByLabel("Public alias").fill("Demo");
+  await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("fixtures/totp.png", import.meta.url)));
+  await page.getByText("QR image read.", { exact: false }).waitFor();
+  assert(!(await page.locator("body").innerText()).includes(setup));
+  await page.getByRole("button", { name: "Save account" }).click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.equal(saved.provider, "totp");
+  assert.equal(saved.alias, "Demo");
+  assert(saved.value.includes(setup));
+  assert(!(await page.content()).includes(setup));
+});
+
+test("an agent request opens only a private, bounded code view with rollover", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+  const item = { id: "test-auth", provider: "totp", alias: "Example", grants: [vault.caller], updatedAt: new Date(start).toISOString() };
+  vault.items = [item];
+  vault.requests = [{ kind: "authentication", id: "req", caller: vault.caller, itemId: item.id,
+    provider: item.provider, alias: item.alias, expiresAt: start + 300000, available: true }];
+  let calls = 0;
+  await page.route("**/api/vault/*-code", route => {
+    const verb = route.request().url().split("/").pop();
+    if (verb === "hide-code") return route.fulfill({ json: { ok: true } });
+    calls++;
+    if (verb === "show-code") {
+      assert.deepEqual(route.request().postDataJSON(), { requestId: "req" });
+      vault.requests = [];
+    }
+    return route.fulfill({ json: { code: calls === 1 ? "001234" : "567890", period: 30, expiresAt: start + calls * 30000,
+      until: start + 90000, token: "local-example" } });
+  });
+  await open();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  assert.equal(calls, 0);
+  await page.getByRole("button", { name: "Verify and show" }).click();
+  await page.getByText("001234").waitFor();
+  assert(await page.locator("#modal").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.clock.setFixedTime(start + 31000);
+  await page.getByText("567890").waitFor();
+  await page.clock.setFixedTime(start + 91000);
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.equal(calls, 2);
+  assert(!(await page.content()).includes("567890"));
+});

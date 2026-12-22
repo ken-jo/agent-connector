@@ -34,6 +34,8 @@ for (const name of ["cli.js", "mcp.js"]) chmodSync(join(outdir, name), 0o755);
 for (const name of ["local", "vault"]) {
   cpSync(join(root, "src", name, "ui"), join(outdir, name, "ui"), { recursive: true });
 }
+copyFileSync(join(root, "node_modules/jsqr/dist/jsQR.js"), join(outdir, "vault/ui/jsQR.js"));
+copyFileSync(join(root, "node_modules/jsqr/LICENSE"), join(outdir, "vault/jsQR-LICENSE"));
 for (const file of ["LICENSE", "NOTICE"]) copyFileSync(join(root, file), join(pkg, file));
 execFileSync(process.execPath, [join(root, "scripts/build-vault-auth.mjs"), outdir], { stdio: "inherit" });
 console.log("Built @ken-jo/agent-vault · standalone CLI and MCP · no runtime packages");

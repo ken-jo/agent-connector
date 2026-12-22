@@ -8,6 +8,7 @@ import { editVault, VaultRequests } from "../vault/requests.js";
 
 const uiRoot = new URL(import.meta.url.endsWith(".ts") ? "../" : "./", import.meta.url);
 const vaultAssets: Record<string, string> = {
+  "/jsQR.js": import.meta.url.endsWith(".ts") ? "../node_modules/jsqr/dist/jsQR.js" : "vault/ui/jsQR.js",
   "/local.css": "local/ui/local.css",
   "/vault": "vault/ui/index.html", "/vault.css": "vault/ui/vault.css",
   "/vault.js": "vault/ui/vault.js", "/local.js": "local/ui/local.js",
@@ -97,10 +98,23 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
       const verb = path.slice("/api/vault/".length);
       if (verb === "lock") {
         store.lockAll();
-      } else if (verb === "unlock") {
+      } else if (verb === "unlock" || verb === "show-code") {
         const cancel = new AbortController();
         res.once("close", () => cancel.abort());
+        if (verb === "show-code") {
+          store.protection.requireOpen();
+          if (Object.hasOwn(body, "requestId")) {
+            if (!requests) throw new VaultError("invalid-request");
+            return json(res, await requests.showAuthentication(body.requestId, cancel.signal));
+          }
+          if (typeof body.id !== "string" || typeof body.revision !== "string") throw new VaultError("invalid-input");
+          return json(res, await store.showCode(body.id, body.revision, cancel.signal));
+        }
         await store.protection.unlock(cancel.signal);
+      } else if (verb === "refresh-code" || verb === "hide-code") {
+        if (typeof body.token !== "string") throw new VaultError("invalid-input");
+        if (verb === "refresh-code") return json(res, store.refreshCode(body.token));
+        store.hideCode(body.token);
       } else if (verb === "interval") {
         if (!validInterval(body.minutes)) throw new VaultError("invalid-input");
         store.lockAll(body.minutes);

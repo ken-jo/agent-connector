@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkg = fileURLToPath(new URL("../packages/agent-vault/", import.meta.url));
-const helper = join(pkg, "dist/native/agent-vault-auth");
+const bundle = "dist/native/Agent Vault.app";
+const helper = join(pkg, bundle, "Contents/MacOS/Agent Vault");
 const scratch = mkdtempSync(join(tmpdir(), "vault-release-"));
 const failures = [];
 function requireCheck(ok, name) {
@@ -24,16 +25,17 @@ try {
   const sha256 = createHash("sha256").update(readFileSync(join(scratch, archive.filename))).digest("hex");
   console.log(archive.name, archive.version, sha256);
   const paths = archive.files.map(file => file.path);
-  requireCheck(["LICENSE", "NOTICE", "README.md", "dist/cli.js", "dist/mcp.js", "dist/omp.js", "dist/pi.js", "dist/native/agent-vault-auth",
-    "dist/vault/ui/index.html", "connector.mjs"].every(path => paths.includes(path)), "required assets");
-  requireCheck(paths.every(path => /^(?:LICENSE|NOTICE|README\.md|package\.json|connector\.mjs|dist\/(?:(?:cli|mcp|omp|pi|chunk-[A-Z0-9]+)\.js|native\/agent-vault-auth|local\/ui\/local\.(?:js|css)|vault\/ui\/(?:index\.html|vault\.(?:js|css))))$/.test(path)), "distribution file allowlist");
+  const nativeFiles = ["Info.plist", "MacOS/Agent Vault", "_CodeSignature/CodeResources"].map(file => bundle + "/Contents/" + file);
+  requireCheck(["LICENSE", "NOTICE", "README.md", "dist/cli.js", "dist/mcp.js", "dist/omp.js", "dist/pi.js", ...nativeFiles,
+    "dist/vault/ui/index.html", "dist/vault/ui/jsQR.js", "dist/vault/jsQR-LICENSE", "connector.mjs"].every(path => paths.includes(path)), "required assets");
+  requireCheck(paths.every(path => nativeFiles.includes(path) || /^(?:LICENSE|NOTICE|README\.md|package\.json|connector\.mjs|dist\/(?:(?:cli|mcp|omp|pi|chunk-[A-Z0-9]+)\.js|local\/ui\/local\.(?:js|css)|vault\/jsQR-LICENSE|vault\/ui\/(?:jsQR\.js|index\.html|vault\.(?:js|css))))$/.test(path)), "distribution file allowlist");
   let signed = false;
   if (process.platform === "darwin") {
     try {
       execFileSync("/usr/bin/lipo", [helper, "-verify_arch", "arm64", "x86_64"], { stdio: "ignore" });
       execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures",
         "-R=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists",
-        helper], { stdio: "ignore" });
+        join(pkg, bundle)], { stdio: "ignore" });
       signed = true;
     } catch { /* Development signing is insufficient for public distribution. */ }
   }

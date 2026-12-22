@@ -63,9 +63,13 @@ function checkMcp(version, bin, ...args) {
   const [hello, list, search] = replies.map(r => r.result);
   assert.deepEqual(hello.serverInfo, { name: "agent-vault", version });
   assert.deepEqual(list.tools.map(t => t.name).sort(), [
-    "vault_open", "vault_request_access", "vault_request_save", "vault_request_status",
+    "vault_open", "vault_request_access", "vault_request_authentication", "vault_request_save", "vault_request_status",
     "vault_run_action", "vault_search",
   ]);
+  const authentication = list.tools.find(t => t.name === "vault_request_authentication");
+  assert.deepEqual(authentication.inputSchema.required, ["itemId"]);
+  assert.deepEqual(Object.keys(authentication.inputSchema.properties), ["itemId"]);
+  assert.equal(authentication.inputSchema.additionalProperties, false);
   assert.equal(search.isError, locked);
   if (locked) assert.match(search.content[0].text, /vault locked/i);
   else assert.deepEqual(JSON.parse(search.content[0].text), []);
@@ -83,7 +87,7 @@ async function checkUI() {
       const request = (path, init) => fetch(origin + path, {
         redirect: "error", signal: AbortSignal.timeout(3000), ...init,
       });
-      for (const path of [pathname, "/vault.js", "/vault.css", "/local.js", "/local.css"]) {
+      for (const path of [pathname, "/vault.js", "/jsQR.js", "/vault.css", "/local.js", "/local.css"]) {
         const response = await request(path);
         assert.equal(response.status, 200, path);
         assert.equal(response.headers.get("cache-control"), "no-store");
@@ -135,9 +139,13 @@ try {
     command: process.execPath, transport: "stdio", args: [realpathSync(join(installed, "dist/mcp.js"))],
   });
   if (process.platform === "darwin") {
-    const helper = join(installed, "dist/native/agent-vault-auth");
+    const bundle = join(installed, "dist/native/Agent Vault.app");
+    const helper = join(bundle, "Contents/MacOS/Agent Vault");
     accessSync(helper, constants.X_OK);
-    execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures", helper], options);
+    execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures", bundle], options);
+    for (const field of ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"]) {
+      assert.equal(execFileSync("/usr/bin/plutil", ["-extract", field, "raw", join(bundle, "Contents/Info.plist")], options).trim(), "Agent Vault");
+    }
     execFileSync("/usr/bin/lipo", [helper, "-verify_arch", "arm64", "x86_64"], options);
   }
   assert.equal(execFileSync(...command("agent-vault", "--version"), options).trim(), candidate.version);

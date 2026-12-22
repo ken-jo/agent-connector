@@ -7,11 +7,11 @@ import { isProvider, operationFor, providerIds, providerLabel, runSearch } from 
 import { VaultError, type VaultStore, type VaultItem } from "./store.js";
 
 type Body = Record<string, unknown>;
-type State = "pending" | "saved" | "approved" | "denied" | "expired" | "used" | "failed";
+type State = "pending" | "saved" | "approved" | "denied" | "expired" | "used" | "failed" | "shown";
 interface Request {
   id: string;
   caller: string;
-  kind: "save" | "access";
+  kind: "save" | "access" | "authentication";
   alias: string;
   provider: VaultItem["provider"];
   itemId?: string;
@@ -108,7 +108,11 @@ export class VaultRequests {
       delete req.terminal;
     }
     try { await this.launch("approvals"); }
-    catch { this.entries.delete(req.id); throw new McpError("Local Vault UI unavailable. Start vault tui in an interactive terminal and retry with a simple public alias."); }
+    catch {
+      this.entries.delete(req.id);
+      throw new McpError(req.kind === "save" ? "Local Vault UI unavailable. Start vault tui in an interactive terminal and retry with a simple public alias."
+        : "Open this session on a desktop with a local Vault window to review the request.");
+    }
     return { requestId: req.id, state: req.state, expiresAt: req.expiresAt };
   }
 
@@ -138,6 +142,24 @@ export class VaultRequests {
     const state = allow ? "approved" : "denied";
     this.store.record(state, req.itemId ?? "", this.caller);
     req.state = state;
+  }
+
+  // Only the local HTTP handler calls this. Recheck the requesting session
+  // after the OS prompt, including expiry, revocation and replacement.
+  async showAuthentication(id: unknown, signal: AbortSignal) {
+    const req = this.get(id, "pending");
+    if (req.kind !== "authentication" || !req.itemId) throw new VaultError("invalid-request");
+    const check = () => {
+      if (this.get(id, "pending") !== req || !this.store.search(this.caller, "", true).some(item =>
+        item.id === req.itemId && item.provider === "totp" && item.updatedAt === req.updatedAt)) {
+        throw new VaultError("access-changed");
+      }
+    };
+    const item = this.store.list().find(item => item.id === req.itemId);
+    if (!item) throw new VaultError("not-available");
+    const view = await this.store.showCode(item.id, item.updatedAt, signal, { caller: this.caller, check });
+    req.state = "shown";
+    return view;
   }
 
   private async runAction(id: unknown, cancelled?: AbortSignal) {
@@ -194,7 +216,7 @@ export class VaultRequests {
             if (result.status !== "accepted") return { state: result.status };
             provider = providerIds.find(id => providerLabel(id) === result.value);
           }
-          if (!isProvider(provider)) throw new VaultError("invalid-input");
+          if (!isProvider(provider) || provider === "totp") throw new VaultError("invalid-input");
           return this.request({ kind: "save", alias, provider });
         },
       },
@@ -208,6 +230,17 @@ export class VaultRequests {
         annotations: { readOnlyHint: true },
         inputSchema: schema({ query: str }),
         run: args => this.store.search(this.caller, (args.query ?? "") as string).map(({id,alias,provider}) => ({id,alias,provider})),
+      },
+      {
+        name: "vault_request_authentication",
+        description: "Ask the user to review a shared Authenticator account locally. The user enters the code directly in the trusted service. Never ask for the code or setup key. Status shown means the code was displayed, not that login succeeded.",
+        inputSchema: schema({ itemId: str }, ["itemId"]),
+        run: args => {
+          const item = this.store.search(this.caller, "", true).find(v => v.id === args.itemId && v.provider === "totp");
+          if (!item || !this.store.protection.status().method) throw new VaultError("not-available");
+          return this.request({ kind: "authentication", alias: item.alias, provider: item.provider,
+            itemId: item.id, updatedAt: item.updatedAt });
+        },
       },
       {
         name: "vault_request_access", description: "Request one web search with a shared search key for the exact query shown to the user. No private data in query.",

@@ -39,10 +39,12 @@ const braveSearch: SearchOperation = {
 const providers = {
   generic: { label: "Storage only", search: null },
   "brave-search": { label: "Brave Search", search: braveSearch },
+  totp: { label: "Authenticator", search: null },
 } satisfies Record<string, { label: string; search: SearchOperation | null }>;
 
 export type ProviderId = keyof typeof providers;
-export const providerIds = Object.freeze(Object.keys(providers) as ProviderId[]);
+// Provisioning a second factor is exclusively a local account operation.
+export const providerIds = Object.freeze(["generic", "brave-search"] as const);
 export const isProvider = (id: unknown): id is ProviderId =>
   typeof id === "string" && Object.hasOwn(providers, id);
 export const providerLabel = (id: ProviderId) => providers[id].label;

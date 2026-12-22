@@ -61,6 +61,21 @@ Use the window opened by the agent for that session’s **Approvals**. Check the
 session, service and remaining time. **Cancel** closes the dialog without
 deciding. **Deny request** declines it. A private save does not share the alias.
 
+## Authenticator and agent sign-in requests
+
+Use a build with Authenticator support in every host sharing this Vault before
+adding accounts. Follow the [setup steps](../packages/agent-vault/README.md#set-up-an-authenticator)
+to enroll a TOTP account. A six-digit code cannot be used as a setup key.
+
+In the window opened by `vault_open`, go to **Authenticator** and share the
+account alias with that session. The host can find the account with
+`vault_search` and send its `itemId` to `vault_request_authentication`.
+Review the account and session, then verify on the device or deny the request.
+After approval, type the code directly into the service. The host can use
+`vault_request_status` with the request ID. The `shown` state records a local
+display and says nothing about whether the service accepted the sign-in.
+The setup key and the rotating codes stay out of MCP responses and activity.
+
 ## Private terminal input
 
 Run `node dist/cli.js vault tui` once in a separate terminal and leave it open.

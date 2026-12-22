@@ -1,13 +1,14 @@
 #import <Foundation/Foundation.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 
-// This helper handles only a device-owner challenge. Vault data never crosses
-// this boundary. The default action must not display a prompt.
+// Only a public account alias may arrive on stdin. No credentials or codes.
+// The default action must not display a prompt.
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc != 2) return 2;
         BOOL probe = strcmp(argv[1], "--probe") == 0;
-        if (!probe && strcmp(argv[1], "--verify") != 0) return 2;
+        BOOL showCode = strcmp(argv[1], "--show-code") == 0;
+        if (!probe && !showCode && strcmp(argv[1], "--verify") != 0) return 2;
 
         LAContext *context = [[LAContext alloc] init];
         context.touchIDAuthenticationAllowableReuseDuration = 0;
@@ -17,10 +18,21 @@ int main(int argc, const char *argv[]) {
             return 0;
         }
 
+        BOOL korean = [NSLocale.preferredLanguages.firstObject hasPrefix:@"ko"];
+        NSString *reason = korean ? @"볼트 잠금 해제" : @"Unlock your vault";
+        if (showCode) {
+            NSData *data = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
+            NSString *alias = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+            if (!alias.length || alias.length > 96 ||
+                [alias rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound ||
+                [alias rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound) return 2;
+            // macOS supplies the signed app name in the title.
+            reason = [NSString stringWithFormat:(korean ? @"%@ · 인증 코드 표시" : @"%@ · Show verification code"), alias];
+        }
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         __block int result = 1;
         [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication
-                localizedReason:@"Unlock Agent Vault on this Mac"
+                localizedReason:reason
                           reply:^(BOOL success, NSError *error) {
             if (success && !error) {
                 result = 0;

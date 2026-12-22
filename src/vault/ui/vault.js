@@ -13,17 +13,20 @@ let visibility = "all";
 const sort = $("sort");
 const views = {
   keys: ["API keys", "Store keys on this computer and choose which sessions can find their aliases."],
+  authenticator: ["Authenticator", "Generate verification codes on this device. Share only an alias with an agent."],
   approvals: ["Approvals", "Review requests to save a key or allow a single action."],
   activity: ["Activity", "Review local key changes, sharing decisions and action results."],
 };
-const services = { generic: "Storage only", "brave-search": "Brave Search" };
+const services = { totp: "Authenticator", generic: "Storage only", "brave-search": "Brave Search" };
 const backends = {
   keychain: "macOS Keychain",
   "secret-service": "Linux Secret Service",
   "credential-manager": "Windows Credential Manager",
 };
 const errors = new Map(Object.entries({
-  "verification-cancelled": "Device verification was cancelled. Your vault remains locked.",
+  "verification-cancelled": "Device verification was cancelled.",
+  "invalid-authenticator": "Check the Base32 setup key or TOTP QR code. Choose an alias that contains no secret.",
+  "display-expired": "The private display expired. Verify again to show a new code.",
   "verification-unavailable": "Device verification did not finish. Check your sign-in settings and try again.",
   "vault-locked": "Unlock Vault and try again.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
@@ -97,18 +100,21 @@ function notify(message) {
   flashTimer = setTimeout(() => { $("notice").hidden = true; }, 5400);
 }
 function tab() {
-  return ["#approvals", "#activity"].includes(location.hash) ? location.hash.slice(1) : "keys";
+  return ["#authenticator", "#approvals", "#activity"].includes(location.hash) ? location.hash.slice(1) : "keys";
 }
 function empty(name, heading, detail) {
   return group("empty", icon(name), node("h2", heading), node("p", detail));
 }
 function identity(title, service) {
-  return group("line identity", icon("keys"),
+  return group("line identity", icon(service === "totp" ? "authenticator" : "keys"),
     group("", node("h3", title), node("small", services[service])));
 }
 function renderKeys() {
+  const auth = tab() === "authenticator";
+  const items = state.items.filter(item => (item.provider === "totp") === auth);
+  if (auth && !state.protection.method) return [empty("authenticator", "Device verification required", "Use macOS or Windows Hello to register and show codes.")];
   const term = search.value.normalize("NFKC").trim().toLowerCase();
-  const filtered = state.items.filter(item => {
+  const filtered = items.filter(item => {
     const kind = item.grants.length ? "shared" : "private";
     return (visibility === "all" || visibility === kind)
       && [item.alias, item.provider, services[item.provider], kinds[item.details?.kind || "api-key"], item.details?.kind || "", ...item.details?.tags || [], ...item.details?.scopes || []].some(v => v.normalize("NFKC").toLowerCase().includes(term));
@@ -121,13 +127,15 @@ function renderKeys() {
   });
   const soon = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const due = filtered.filter(item => item.details?.expiresOn && item.details.expiresOn <= soon).length;
-  $("results").textContent = filtered.length + " of " + state.items.length + " keys" +
+  $("results").textContent = filtered.length + " of " + items.length + (auth ? " accounts" : " keys") +
     (due ? " · " + due + " expired or due within 7 days" : "");
-  if (!state.items.length) {
+  if (!items.length) {
+    if (auth) return [empty("authenticator", "Add your first account", "Choose Add account to import a QR image or enter a setup key. Your device verifies you before showing a code.")];
     return [empty("keys", "Keep your first key here",
       "Use Add key to enter an API key in this window. Only aliases you choose to share appear in agent searches.")];
   }
   if (!filtered.length) {
+    if (auth) return [empty("authenticator", "No matching accounts", "Try another alias or visibility filter.")];
     return [empty("keys", "No matching keys", "Try another alias, service or visibility filter.")];
   }
   return filtered.map(item => {
@@ -146,6 +154,7 @@ function renderKeys() {
       }
     }
     const controls = group("cluster", manageKey);
+    if (auth) controls.prepend(button("Show code", () => reviewCode(item), "primary"));
     if (state.caller && !shared) {
       const caller = state.caller;
       controls.prepend(button("Share alias", () => openDialog("Share this alias?", "Share alias", () =>
@@ -167,6 +176,7 @@ function deadline(req) {
   return label;
 }
 function tick() {
+  if (display) tickDisplay();
   if (state?.protection?.expiresAt) {
     const left = Math.ceil((state.protection.expiresAt - Date.now()) / 1000);
     if (left <= 0) {
@@ -193,7 +203,7 @@ function renderRequests() {
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (save ? "Add key" : req.operation?.label || "Web search") + " · " + req.alias),
+      group("", node("h3", (save ? "Add key" : req.kind === "authentication" ? "Show verification code" : req.operation?.label || "Web search") + " · " + req.alias),
         node("small", services[req.provider] + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
@@ -205,7 +215,7 @@ function renderActivity() {
   }
   const aliases = new Map(state.items.map(item => [item.id, item.alias]));
   const labels = {
-    updated: "Details changed", created: "Key added", rotated: "Key replaced", deleted: "Key deleted",
+    "code-shown": "Verification code shown", updated: "Details changed", created: "Key added", rotated: "Key replaced", deleted: "Key deleted",
     granted: "Alias shared", revoked: "Alias hidden", approved: "Approved once",
     denied: "Request denied", expired: "Request expired", success: "Action completed", failed: "Action failed",
   };
@@ -246,9 +256,15 @@ function render() {
   $("view-title").textContent = views[name][0];
   $("description").textContent = activityItem ? "Showing events for " + activityItem.alias : views[name][1];
   $("add").hidden = $("help").hidden = name !== "keys";
-  $("summary").hidden = name !== "keys" || !state.items.length;
-  const shared = state.items.filter(item => item.grants.length).length;
-  const counts = { all: state.items.length, private: state.items.length - shared, shared };
+  const auth = name === "authenticator";
+  const accounts = state.items.filter(item => item.provider === "totp").length;
+  const visibleItems = state.items.filter(item => (item.provider === "totp") === auth);
+  $("add-account").hidden = !auth || !state.protection.method;
+  $("add-account").disabled = !state.status.available;
+  $("summary").hidden = (!auth && name !== "keys") || !visibleItems.length;
+  const shared = visibleItems.filter(item => item.grants.length).length;
+  const counts = { all: visibleItems.length, private: visibleItems.length - shared, shared };
+  visibilityButtons.get("all").firstChild.textContent = auth ? "All accounts" : "All keys";
   for (const [id, control] of visibilityButtons) {
     control.setAttribute("aria-pressed", String(visibility === id));
     control.lastChild.textContent = counts[id];
@@ -267,9 +283,9 @@ function render() {
   } else if (name === "approvals") {
     context.textContent = "Standalone window. Ask the requesting agent to open Vault to see its session’s inbox.";
   }
-  const showKeys = name === "keys" && state.items.length > 0;
+  const showKeys = name === "keys" && visibleItems.length > 0;
   sort.hidden = !showKeys;
-  $("results").hidden = name === "approvals" || (name === "keys" && !showKeys) || (name === "activity" && !state.activity.length);
+  $("results").hidden = name === "approvals" || ((name === "keys" || auth) && !visibleItems.length) || (name === "activity" && !state.activity.length);
   $("reset").hidden = name === "approvals" || (!activityItem && !search.value && visibility === "all" && (name !== "keys" || sort.value === "recent"));
   previousView = name;
   document.querySelectorAll("nav a").forEach(a => {
@@ -277,17 +293,18 @@ function render() {
     else a.removeAttribute("aria-current");
   });
   $("manager").hidden = !state.manager;
-  $("key-count").textContent = state.items.length;
+  $("key-count").textContent = state.items.length - accounts;
+  $("account-count").textContent = accounts;
   $("request-count").textContent = state.requests.length;
   $("request-count").classList.toggle("pending", state.requests.length > 0);
   $("add").disabled = !state.status.available;
   $("storage").textContent = storage() + (state.status.available ? "" : " unavailable");
   search.parentElement.hidden = $("results").hidden;
-  search.placeholder = name === "activity" ? "Search events, aliases or sessions" : "Search aliases, tags or scopes";
+  search.placeholder = auth ? "Search accounts" : name === "activity" ? "Search events, aliases or sessions" : "Search aliases, tags or scopes";
   search.setAttribute("aria-label", search.placeholder);
   $("clear").hidden = name !== "activity" || !state.activity.length || !!activityItem || !!search.value;
   const activeButton = $("list").contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
-  $("list").replaceChildren(...(name === "keys" ? renderKeys() : name === "approvals" ? renderRequests() : renderActivity()));
+  $("list").replaceChildren(...(name === "keys" || auth ? renderKeys() : name === "approvals" ? renderRequests() : renderActivity()));
   if (activeButton) {
     const current = Array.from($("list").querySelectorAll("button")).find(b => b.getAttribute("aria-label") === activeButton);
     (current || $("main")).focus({preventScroll: true});
@@ -296,6 +313,7 @@ function render() {
 }
 
 function clearWorkspace() {
+  hideDisplay();
   state = activityItem = pendingId = dialogAction = undefined;
   lockError = "";
   previousView = "";
@@ -309,7 +327,7 @@ function clearWorkspace() {
   $("workspace").hidden = true;
   document.querySelector(".skip").hidden = true;
   $("notice").hidden = true;
-  for (const id of ["list", "results", "context", "description", "key-count", "request-count", "notice",
+  for (const id of ["list", "results", "context", "description", "key-count", "account-count", "request-count", "notice",
     "title", "form-error", "updated", "storage", "interval", "problem"]) {
     $(id).replaceChildren();
   }
@@ -407,6 +425,7 @@ async function refresh() {
     $("lock").hidden = $("interval").hidden = !data.protection.method;
     const changed = !state || JSON.stringify(state) !== JSON.stringify(data);
     state = data;
+    if (display && !data.items.some(item => item.id === display.id && item.updatedAt === display.revision)) { hideDisplay(); dialog.close(); }
     if (dialog.open && pendingId && !data.requests.some(req => req.id === pendingId)) {
       dialog.close();
       notify("This request is no longer pending.");
@@ -535,7 +554,7 @@ function keyDialog(item, request) {
   alias.maxLength = 96;
   alias.autocomplete = "off";
   const provider = node("select");
-  for (const [id, name] of Object.entries(services)) provider.add(new Option(name, id));
+  for (const [id, name] of Object.entries(services)) if (id !== "totp") provider.add(new Option(name, id));
   const key = node("input", null, "key-entry");
   key.type = "password";
   key.setAttribute("aria-label", item ? "New API key" : "API key");
@@ -596,7 +615,194 @@ function keyDialog(item, request) {
   if (request) key.focus();
 }
 
+let display;
+let decoder;
+function loadDecoder() {
+  if (!decoder) decoder = new Promise((resolve, reject) => {
+    const script = node("script");
+    script.src = "/jsQR.js";
+    script.onload = () => resolve(window.jsQR);
+    script.onerror = () => { decoder = undefined; reject(new Error()); };
+    document.head.append(script);
+  });
+  return decoder;
+}
+
+async function readQR(file) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) throw new Error();
+  const decode = await loadDecoder();
+  const bitmap = await createImageBitmap(file);
+  const canvas = node("canvas");
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    try {
+      const result = decode(pixels.data, pixels.width, pixels.height);
+      if (!result || !/^otpauth:\/\/totp\//i.test(result.data)) throw new Error();
+      return result.data;
+    } finally { pixels.data.fill(0); }
+  } finally {
+    bitmap.close();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+function accountDialog(item) {
+  const alias = node("input");
+  alias.required = true;
+  alias.maxLength = 96;
+  alias.autocomplete = "off";
+  alias.placeholder = "Work sign-in";
+  const label = node("label", "Public alias");
+  label.append(alias, node("small", "Use a recognizable name. Keep your setup key out of the alias."));
+  const secret = node("input", null, "key-entry");
+  secret.type = "password";
+  secret.required = true;
+  secret.maxLength = 4096;
+  secret.autocomplete = "new-password";
+  secret.spellcheck = false;
+  const key = node("label", "Setup key");
+  key.append(secret, node("small", "Enter the Base32 setup key or use a QR image below. A six-digit code cannot set up an account."));
+  const picker = node("input");
+  picker.type = "file";
+  picker.accept = "image/png,image/jpeg,image/webp";
+  const upload = node("label", "Import QR image");
+  const hint = node("small", "Decoded on this device. Keep the original image private.");
+  hint.setAttribute("role", "status");
+  upload.append(picker, hint);
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    picker.value = secret.value = "";
+    hint.textContent = "Reading locally…";
+    submit.disabled = picker.disabled = secret.disabled = true;
+    try {
+      const uri = await readQR(file);
+      if (dialog.open && fields.contains(secret)) {
+        secret.value = uri;
+        hint.textContent = "QR image read. Save to finish setup.";
+      }
+    } catch {
+      hint.textContent = "Use a clear TOTP QR image under 8 MB, or enter the setup key.";
+    } finally {
+      if (dialog.open && fields.contains(secret)) submit.disabled = picker.disabled = secret.disabled = false;
+    }
+  };
+  openDialog(item ? "Replace setup key" : "Add account", item ? "Replace setup key" : "Save account", () => {
+    const value = secret.value;
+    secret.value = "";
+    if (item) return change("rotate", { id: item.id, value }, "Setup key replaced.");
+    return change("create", { alias: alias.value.trim(), provider: "totp", value }, "Authenticator account saved privately.");
+  }, [
+    item ? pairs({ Account: item.alias }) : label, key, upload,
+    node("small", "Saved in " + storage() + ". Keep your service’s recovery codes separately."),
+  ]);
+}
+
+function hideDisplay() {
+  if (!display) return;
+  const { token, digits } = display;
+  display = undefined;
+  digits.textContent = "";
+  void localFetch("/api/vault/hide-code", { method: "POST", body: JSON.stringify({ token }), keepalive: true }).catch(() => {});
+}
+
+async function tickDisplay() {
+  const active = display;
+  const now = Date.now();
+  if (!dialog.open || document.hidden || now >= active.until) {
+    hideDisplay();
+    dialog.close();
+    return;
+  }
+  if (active.loading) return;
+  if (now >= active.expiresAt) {
+    active.digits.textContent = "";
+    active.remaining.textContent = "Updating code…";
+    active.loading = true;
+    try {
+      const response = await localFetch("/api/vault/refresh-code", {
+        method: "POST", body: JSON.stringify({ token: active.token }), signal: AbortSignal.timeout(8000),
+      });
+      const next = await response.json();
+      if (active !== display) return;
+      if (!response.ok || !dialog.open || document.hidden || Date.now() >= active.until) throw new Error();
+      active.expiresAt = next.expiresAt;
+      active.digits.textContent = next.code;
+    } catch {
+      if (active === display) {
+        hideDisplay();
+        dialog.close();
+        void refresh();
+      }
+      return;
+    } finally { active.loading = false; }
+  }
+  const seconds = Math.max(0, Math.ceil((active.expiresAt - Date.now()) / 1000));
+  active.remaining.textContent = "New code in " + seconds + "s · Hides in " + Math.max(0, Math.ceil((active.until - Date.now()) / 1000)) + "s";
+  active.progress.value = seconds;
+}
+
+async function reveal(item, request) {
+  const before = ++revision;
+  busy = true;
+  submit.disabled = $("cancel").disabled = true;
+  submit.textContent = "Waiting for your device…";
+  $("form-error").hidden = true;
+  try {
+    const body = request ? { requestId: request.id } : { id: item.id, revision: item.updatedAt };
+    const response = await localFetch("/api/vault/show-code", {
+      method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(65000),
+    });
+    const data = await response.json();
+    if (before !== revision || !dialog.open || !state) return;
+    if (response.status === 423) return showLock(state);
+    if (!response.ok) throw new Error(data.error);
+    const digits = node("div", data.code, "verification-code");
+    const remaining = node("small");
+    const progress = node("progress");
+    progress.max = data.period;
+    progress.setAttribute("aria-label", "Seconds remaining");
+    display = { id: item.id, revision: item.updatedAt, token: data.token, until: data.until,
+      expiresAt: data.expiresAt, digits, progress, remaining };
+    if (document.hidden || Date.now() >= data.until) { hideDisplay(); dialog.close(); return; }
+    openDialog(item.alias, "", null, [
+      group("auth-code", digits, progress, remaining),
+      node("p", "Enter this code directly in the service you opened. Never send it in chat."),
+      ...(request ? [node("small", "The session can see only that the code was displayed.")] : []),
+    ], { cancel: "Hide code" });
+  } catch (err) {
+    if (before !== revision) return;
+    $("form-error").hidden = false;
+    $("form-error").textContent = errors.get(err.message) || "Could not display a code. Try again.";
+  } finally {
+    busy = false;
+    submit.disabled = $("cancel").disabled = false;
+    if (submit.textContent === "Waiting for your device…") submit.textContent = "Verify and show";
+    void refresh();
+  }
+}
+
+function reviewCode(item, request) {
+  const active = item && state.status.available && state.protection.method && item.provider === "totp" &&
+    (!request || (request.available && request.caller === state.caller && item.grants.includes(state.caller)));
+  const content = [
+    pairs({ Account: item?.alias || request?.alias, ...(request ? { Session: request.caller } : {}) }),
+    node("p", active ? "Only continue if you started this sign-in. Verify on your device to display codes here for up to 90 seconds."
+      : "This account is unavailable. Check the device and alias permissions."),
+    node("small", "Only you can see the code. Enter it directly in the trusted app or website."),
+  ];
+  if (request) content.push(denyButton(request));
+  openDialog(request ? "Review sign-in request" : "Show verification code?", "Verify and show",
+    active ? () => reveal(item, request) : null, content, { requestId: request?.id });
+}
+
 function manage(item) {
+  const auth = item.provider === "totp";
   const { id, grants } = item;
   const last = state.activity.find(event => event.id === item.id && event.action === "success");
   const content = [
@@ -608,6 +814,7 @@ function manage(item) {
     node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
     node("p", "Shared sessions can find this alias and service until they close or you revoke visibility. Actions require separate approval."),
   ];
+  if (auth) content.splice(1, 2, node("small", "Only you can see verification codes. Keep backup codes from your service in a safe place."));
   for (const caller of grants) {
     content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
       change("revoke", { id, caller }, "This session can no longer find the alias."))));
@@ -618,10 +825,10 @@ function manage(item) {
       change("grant", { id, caller }, "This session can now find the alias."))));
   }
   if (!caller) content.push(node("small", "To share an alias, open Vault from the agent’s MCP session."));
-  const remove = () => openDialog("Delete key?", "Delete key", () =>
+  const remove = () => openDialog(auth ? "Delete account?" : "Delete key?", auth ? "Delete account" : "Delete key", () =>
     change("delete", { id }, "Key deleted."), [
       pairs({ Alias: item.alias, Service: services[item.provider] }),
-      node("p", "This removes the local key and its visibility grants. It cannot be undone. The key remains active at the provider."),
+      node("p", auth ? "Confirm you have another way to sign in first. This removes the local setup key and does not disable two-factor authentication at the service." : "This removes the local key and its visibility grants. It cannot be undone. The key remains active at the provider."),
     ], { danger: true });
   const history = button("View activity", () => {
     dialog.close();
@@ -631,16 +838,17 @@ function manage(item) {
     search.focus();
   });
   content.push(history);
-  const replace = button("Replace key", () => keyDialog(item));
-  const del = button("Delete key", remove, "danger");
+  const replace = auth ? button("Replace setup key", () => accountDialog(item)) : button("Replace key", () => keyDialog(item));
+  const del = button(auth ? "Delete account" : "Delete key", remove, "danger");
   replace.disabled = del.disabled = !state.status.available;
   content.push(group("line", replace, del));
-  openDialog("Manage key", "", null, content, { cancel: "Done" });
+  openDialog(auth ? "Manage account" : "Manage key", "", null, content, { cancel: "Done" });
 }
 function denyButton(req) {
   return button("Deny request", () => change("deny", { requestId: req.id }, "Request denied."), "danger");
 }
 function review(req) {
+  if (req.kind === "authentication") return reviewCode(state.items.find(item => item.id === req.itemId), req);
   if (req.kind === "save" && state.status.available) return keyDialog(null, req);
   const operation = req.operation || (req.provider === "brave-search"
     ? { id: "web-search", destination: "api.search.brave.com" } : null);
@@ -671,6 +879,7 @@ editor.onsubmit = event => {
 dialog.oncancel = event => { if (busy) event.preventDefault(); };
 dialog.onclose = () => {
   if (dialog.open) return;
+  hideDisplay();
   pendingId = undefined;
   dialogAction = undefined;
   editor.reset();
@@ -684,9 +893,11 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", () => { suspended = false; void refresh(); });
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && display) { hideDisplay(); dialog.close(); }
   if (!document.hidden) { tick(); void refresh(); }
 });
 $("cancel").onclick = () => dialog.close();
+$("add-account").onclick = () => accountDialog();
 $("add").onclick = () => keyDialog();
 $("clear").onclick = () => openDialog("Clear activity?", "Confirm clear", () =>
   change("clear", {}, "Activity cleared."), [node("p", "This deletes the local activity history. Keys and visibility grants stay in place.")],

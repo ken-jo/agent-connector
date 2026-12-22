@@ -3,12 +3,12 @@ import { win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type DeviceResult = "verified" | "cancelled" | "unavailable";
-export type DeviceCheck = (signal: AbortSignal) => Promise<DeviceResult>;
+export type DeviceCheck = (signal: AbortSignal, purpose?: "unlock" | "confirm", alias?: string) => Promise<DeviceResult>;
 
 // Both package bundles put the shared JS chunk at the root of dist.
 // Source runs reuse that build. Never resolve the helper via PATH or cwd.
 const macHelper = fileURLToPath(new URL(
-  import.meta.url.endsWith(".ts") ? "../../dist/native/agent-vault-auth" : "./native/agent-vault-auth",
+  (import.meta.url.endsWith(".ts") ? "../../dist/" : "./") + "native/Agent Vault.app/Contents/MacOS/Agent Vault",
   import.meta.url,
 ));
 
@@ -48,10 +48,10 @@ public static class VaultConsent {
     public static bool Supported(Type type) {
         return WindowsRuntimeMarshal.GetActivationFactory(type) is IConsent;
     }
-    public static object Request(Type type, IntPtr window) {
+    public static object Request(Type type, IntPtr window, string message) {
         Guid iid = new Guid("FD596FFD-2318-558F-9DBE-D21DF43764A5");
         var factory = (IConsent)WindowsRuntimeMarshal.GetActivationFactory(type);
-        return factory.RequestVerificationForWindowAsync(window, "Unlock Agent Vault on this computer", ref iid);
+        return factory.RequestVerificationForWindowAsync(window, message, ref iid);
     }
 }
 '@
@@ -59,9 +59,17 @@ public static class VaultConsent {
 if (-not [VaultConsent]::Supported($verifier)) { exit 1 }
 if ((Wait-VaultOperation ($verifier::CheckAvailabilityAsync()) $availability) -ne $availability::Available) { exit 1 }
 if ($probe) { Write-Output 'available'; exit 0 }
+$title = 'Agent Vault'
+$message = 'Unlock Agent Vault on this computer'
+if ($showCode) {
+  $aliasText = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8).ReadToEnd()
+  if ([string]::IsNullOrWhiteSpace($aliasText)) { exit 1 }
+  $title += ': ' + $aliasText
+  $message = $title + ' - Show verification code'
+}
 $owner = New-Object System.Windows.Forms.Form
 try {
-  $owner.Text = 'Agent Vault'
+  $owner.Text = $title
   $owner.StartPosition = 'CenterScreen'
   $owner.ControlBox = $false
   $owner.Height = 90
@@ -72,7 +80,7 @@ try {
   $owner.Controls.Add($label)
   $owner.Show()
   $owner.Activate()
-  $answer = Wait-VaultOperation ([VaultConsent]::Request($verifier, $owner.Handle)) $result
+  $answer = Wait-VaultOperation ([VaultConsent]::Request($verifier, $owner.Handle, $message)) $result
   if ($null -ne $answer -and $answer -eq $result::Verified) { Write-Output 'verified' }
   elseif ($answer -eq $result::Canceled) { Write-Output 'cancelled' }
   else { exit 1 }
@@ -83,13 +91,16 @@ export function deviceMethod(platform: NodeJS.Platform) {
   return platform === "darwin" ? "macos" : platform === "win32" ? "windows-hello" : null;
 }
 
-export async function checkDevice(signal: AbortSignal, probe = false): Promise<DeviceResult | "available"> {
+export async function checkDevice(signal: AbortSignal, probe = false, alias?: string): Promise<DeviceResult | "available"> {
   if (!deviceMethod(process.platform) || signal.aborted) return "unavailable";
+  const confirm = alias !== undefined;
+  if (confirm && (probe || !alias.trim() || alias.length > 96 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(alias))) return "unavailable";
   const isMac = process.platform === "darwin";
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const exe = isMac ? macHelper : win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const args = isMac ? [probe ? "--probe" : "--verify"]
-    : ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command", "$probe = $" + probe + "\n" + windows];
+  const args = isMac ? [probe ? "--probe" : confirm ? "--show-code" : "--verify"]
+    : ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command",
+      "$probe = $" + probe + "\n$showCode = $" + confirm + "\n" + windows];
   const env: NodeJS.ProcessEnv = {};
   for (const name of isMac ? ["HOME", "TMPDIR", "USER", "LANG"] :
     ["SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramFiles"]) {
@@ -107,11 +118,13 @@ export async function checkDevice(signal: AbortSignal, probe = false): Promise<D
       resolve(answer === "verified" || answer === "cancelled" ? answer : "unavailable");
     });
     child.stdin?.on("error", () => resolve("unavailable"));
-    child.stdin?.end();
+    // Only the stored, public alias is sent. Keep it out of argv and script text.
+    child.stdin?.end(alias);
   });
 }
 
-export const authenticateDevice: DeviceCheck = async signal => {
-  const result = await checkDevice(signal);
+export const authenticateDevice: DeviceCheck = async (signal, purpose, alias) => {
+  if (purpose === "confirm" && !alias) return "unavailable";
+  const result = await checkDevice(signal, false, purpose === "confirm" ? alias : undefined);
   return result === "available" ? "unavailable" : result;
 };

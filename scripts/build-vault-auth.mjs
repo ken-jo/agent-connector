@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,11 @@ if (process.platform === "darwin") {
   mkdirSync(out, { recursive: true });
   const scratch = mkdtempSync(join(out, ".build-"));
   try {
-    const binary = join(scratch, "agent-vault-auth");
+    const bundle = join(scratch, "Agent Vault.app");
+    const contents = join(bundle, "Contents");
+    mkdirSync(join(contents, "MacOS"), { recursive: true });
+    copyFileSync(new URL("../src/vault/native/Info.plist", import.meta.url), join(contents, "Info.plist"));
+    const binary = join(contents, "MacOS", "Agent Vault");
     execFileSync("/usr/bin/clang", [
       "-arch", "arm64", "-arch", "x86_64", "-mmacosx-version-min=11.0",
       "-Os", "-Wall", "-Werror", "-fobjc-arc", "-fblocks",
@@ -22,11 +26,13 @@ if (process.platform === "darwin") {
     const identity = process.env.VAULT_MAC_SIGN_IDENTITY || "-";
     execFileSync("/usr/bin/codesign", [
       "--force", "--sign", identity, "--identifier", "ai.agent-connector.vault.auth",
-      "--options", "runtime", ...(identity === "-" ? [] : ["--timestamp"]), binary,
+      "--options", "runtime", ...(identity === "-" ? [] : ["--timestamp"]), bundle,
     ], { stdio: "inherit" });
-    execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures", binary]);
+    execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures", bundle]);
     execFileSync("/usr/bin/lipo", [binary, "-verify_arch", "arm64", "x86_64"]);
-    renameSync(binary, join(out, "agent-vault-auth"));
+    const target = join(out, "Agent Vault.app");
+    rmSync(target, { recursive: true, force: true });
+    renameSync(bundle, target);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

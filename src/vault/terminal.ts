@@ -19,7 +19,7 @@ export async function saveFromPrompt(
   store: Pick<VaultStore, "status" | "create"> & Partial<Pick<VaultStore, "protection">> = new VaultStore(dataRoot()),
   signal?: AbortSignal,
 ): Promise<PrivateInputStatus> {
-  if (!validPrivateInput({ alias, provider }) || !isProvider(provider)) return "failed";
+  if (!validPrivateInput({ alias, provider }) || !isProvider(provider) || provider === "totp") return "failed";
   if (!store.status().available) return "unavailable";
   let duplicate = false;
   let rejected: PrivateInputStatus | undefined;

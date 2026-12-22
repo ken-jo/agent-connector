@@ -47,6 +47,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="5"/><path d="m12 12 8 8m-2-2 3-3m-6 0 2-2"/></svg>
         Keys <span class="count" id="key-count">–</span>
       </a>
+      <a class="nav-link" href="#authenticator">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+        Authenticator <span class="count" id="account-count">–</span>
+      </a>
       <a class="nav-link" href="#approvals">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/></svg>
         Approvals <span class="count" id="request-count">–</span>
@@ -78,6 +82,7 @@
     <main id="main" tabindex="-1" class="stack">
       <div class="split heading">
         <div><h1 id="view-title">API keys</h1><p id="description"></p></div>
+        <button class="primary" id="add-account" type="button" hidden>Add account</button>
         <button class="primary" id="add" type="button" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add key
         </button>

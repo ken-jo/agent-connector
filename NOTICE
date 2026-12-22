@@ -4,3 +4,7 @@ Copyright 2026 KenJo
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file for the full license text, or
 https://www.apache.org/licenses/LICENSE-2.0
+
+Agent Vault bundles jsQR 1.4.0 (https://github.com/cozmo/jsQR)
+for offline QR image decoding under the Apache License, Version 2.0.
+See dist/vault/jsQR-LICENSE.

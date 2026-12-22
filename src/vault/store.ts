@@ -5,6 +5,7 @@ export { VaultError } from "./protection.js";
 import { expired, validDetails, type KeyDetails } from "./details.js";
 import { isProvider, operationFor, type ProviderId } from "./providers.js";
 import { randomUUID } from "node:crypto";
+import { currentCode, normalizeSetup } from "./totp.js";
 import {
   lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,
 } from "node:fs";
@@ -49,7 +50,7 @@ const SERVICE = "agent-vault";
 const MAX_EVENTS = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const REQUEST_EVENTS = new Set(["approved", "denied", "expired", "success", "failed"]);
-const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "revoked", "updated"]);
+const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "revoked", "updated", "code-shown"]);
 const isId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 
 function isCaller(caller: string): boolean {
@@ -184,6 +185,9 @@ function lock(dir: string): () => void {
 type Options = Pick<SecretBackendOptions, "platform" | "exec" | "keychainPath"> & { verify?: DeviceCheck };
 
 export class VaultStore {
+  private display?: {
+    token: string; id: string; revision: string; scope: AbortSignal; until: number; caller?: string;
+  };
   readonly protection: VaultProtection;
   private readonly dir: string;
   private readonly path: string;
@@ -320,6 +324,7 @@ export class VaultStore {
     if (!validDetails(details)) throw new VaultError("invalid-details");
     this.update(state => {
       const item = itemOf(state, id);
+      if (item.provider === "totp") throw new VaultError("invalid-details");
       if (item.updatedAt !== revision) throw new VaultError("access-changed");
       item.details = details;
       item.updatedAt = nextRevision(item.updatedAt);
@@ -348,6 +353,11 @@ export class VaultStore {
       const item: StoredItem = typeof target === "string"
         ? itemOf(state, target)
         : { ...target, grantedAt: {}, slot: "", updatedAt: "" };
+      if (item.provider === "totp") {
+        if (!this.protection.status().method) throw new VaultError("verification-unavailable");
+        if (details !== undefined) throw new VaultError("invalid-details");
+        value = normalizeSetup(value, item.alias);
+      }
       validateValue(value, item.alias);
       if (details !== undefined) {
         if (!validDetails(details)) throw new VaultError("invalid-details");
@@ -431,12 +441,67 @@ export class VaultStore {
     this.update(state => append(state, action, id, caller));
   }
 
+  private readValue(item: StoredItem, state: State) {
+    let value: string | null;
+    try { value = this.keystore().get(item.slot); }
+    catch { throw new VaultError("backend-unavailable"); }
+    if (!value) throw new VaultError("not-found");
+    this.protection.requireOpen(state.protection ?? initialPolicy);
+    return value;
+  }
+
+  // A short-lived display is local to one UI process. No seed or code is
+  // cached here, persisted in the index, or exposed as an MCP tool result.
+  async showCode(id: string, revision: string, signal: AbortSignal, request?: {
+    caller: string; check: () => void;
+  }) {
+    const item = itemOf(this.state(), id);
+    if (item.provider !== "totp" || item.updatedAt !== revision) throw new VaultError("access-changed");
+    request?.check();
+    const scope = await this.protection.confirm(signal, item.alias);
+    request?.check();
+    const display = {
+      token: randomUUID(), id, revision, scope, caller: request?.caller,
+      until: Math.min(Date.now() + 90_000, this.protection.status().expiresAt ?? 0),
+    };
+    this.display = display;
+    try {
+      const code = this.refreshCode(display.token);
+      request?.check();
+      this.update(state => append(state, "code-shown", id, request?.caller));
+      return code;
+    } catch (err) {
+      this.display = undefined;
+      throw err;
+    }
+  }
+
+  refreshCode(token: string) {
+    const view = this.display;
+    if (!view || view.token !== token || view.scope.aborted || Date.now() >= view.until) {
+      throw new VaultError("display-expired");
+    }
+    return this.exclusive(state => {
+      const item = itemOf(state, view.id);
+      if (item.provider !== "totp" || item.updatedAt !== view.revision ||
+          (view.caller && !Object.hasOwn(item.grantedAt, view.caller))) throw new VaultError("access-changed");
+      const code = currentCode(this.readValue(item, state));
+      if (Date.now() >= view.until || view.scope.aborted) throw new VaultError("display-expired");
+      return { ...code, token, until: view.until };
+    });
+  }
+
+  hideCode(token: string) {
+    if (this.display?.token === token) this.display = undefined;
+  }
+
   /** Internal to an approved provider action. Never return credentials over MCP. */
   withSecret<T>(id: string, fn: (value: string) => T, approval?: {
     caller: string; updatedAt: string; provider?: ProviderId;
   }): T {
     return this.exclusive(state => {
       const item = itemOf(state, id);
+      if (item.provider === "totp") throw new VaultError("not-available");
       if (expired(item.details)) throw new VaultError("key-expired");
       if (approval && (!operationFor(item.provider) || !isCaller(approval.caller)
         || (approval.provider !== undefined && approval.provider !== item.provider)
@@ -444,15 +509,7 @@ export class VaultStore {
         || item.grantedAt[approval.caller] !== approval.updatedAt)) {
         throw new VaultError("access-changed");
       }
-      let value: string | null;
-      try {
-        value = this.keystore().get(item.slot);
-      } catch {
-        throw new VaultError("backend-unavailable");
-      }
-      if (!value) throw new VaultError("not-found");
-      this.protection.requireOpen(state.protection ?? initialPolicy);
-      return fn(value);
+      return fn(this.readValue(item, state));
     });
   }
 }

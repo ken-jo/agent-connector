@@ -1,5 +1,6 @@
 // Run with node --import tsx. The native backend is real, the authentication
-// callback and the search service are local fixtures. Never use a login keychain.
+// callback and the search service are local fixtures. Pass --device to request
+// two real device checks for the authenticator. Never use a login keychain.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -66,6 +67,33 @@ try {
   assert.deepEqual(owner.list(), []);
   owner.protection.close();
   console.log("PASS disposable macOS Keychain, two independent MCP sessions, rotation, deletion, no fixture values in outputs or indexes");
+
+  const device = process.argv.includes("--device");
+  const authStore = device ? new VaultStore(dir, { keychainPath }) : open();
+  const auth = new VaultRequests(authStore, async () => {});
+  try {
+    const seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // RFC 6238 Appendix B
+    if (device) console.log("Approve the Vault unlock on this Mac.");
+    await authStore.protection.unlock();
+    const account = authStore.create("Example", "totp", seed);
+    authStore.grant(account.id, auth.caller);
+    const runTool = (name, args) => auth.tools().find(tool => tool.name === name).run(args);
+    const request = await runTool("vault_request_authentication", { itemId: account.id });
+    if (device) console.log("Approve showing a code for the synthetic account.");
+    const view = await auth.showAuthentication(request.requestId, new AbortController().signal);
+    assert(/^\d{6}$/.test(view.code));
+    const status = await runTool("vault_request_status", { requestId: request.requestId });
+    assert.deepEqual(status, { state: "shown" });
+    assert(!JSON.stringify([request, status]).includes(seed));
+    assert(!readFileSync(join(dir, "vault", "index.json"), "utf8").includes(seed));
+    authStore.hideCode(view.token);
+    assert.throws(() => authStore.refreshCode(view.token));
+    authStore.delete(account.id);
+    console.log("PASS private TOTP display and status-only MCP response. Device verification", device ? "native" : "simulated");
+  } finally {
+    auth.close();
+    authStore.protection.close();
+  }
 } finally {
   if (created) run("delete-keychain");
   rmSync(dir, { recursive: true, force: true });

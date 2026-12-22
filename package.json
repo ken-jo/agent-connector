@@ -106,12 +106,13 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "esbuild": "0.28.1",
+    "jsqr": "1.4.0",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "6.4.3",
-    "vitest": "^3.2.6",
-    "esbuild": "0.28.1"
+    "vitest": "^3.2.6"
   },
   "overrides": {
     "esbuild": "0.28.1",

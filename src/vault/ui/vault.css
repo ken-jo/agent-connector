@@ -114,3 +114,7 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
   #lock { order:6; flex:1 }
   #interval,#lock { min-height:44px; white-space:nowrap }
 }
+.auth-code { display:grid; justify-items:center; gap:12px; background:var(--soft); border-radius:14px; padding:22px 12px; text-align:center }
+.verification-code { font:600 clamp(24px,7vw,38px)/1.25 var(--mono); font-variant-numeric:tabular-nums; letter-spacing:.1em; user-select:all }
+.auth-code progress { accent-color:var(--accent); width:min(100%,220px); height:6px }
+#fields input[type=file] { min-width:0; max-width:100% }

@@ -1,10 +1,10 @@
 # Agent Vault
 
-Store API keys locally and approve individual agent actions. Run the Vault on its own or connect a local MCP host. Harness Manager is optional. This release candidate requires Node.js 22 or newer.
+Store API keys, generate verification codes locally and approve individual agent actions. Run the Vault on its own or connect a local MCP host. Harness Manager is optional. This release candidate requires Node.js 22 or newer.
 
 ## Try a local build
 
-From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Build on macOS to include the universal device authentication helper. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.1.tgz`.
+From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Build on macOS to include the universal device authentication helper. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.2.tgz`.
 
 1. Run `agent-vault doctor` to check the native store and device verification without requesting authentication.
 2. Run `agent-vault` to open the local UI. Keep its private link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
@@ -15,9 +15,19 @@ From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --wo
 
 Run `agent-vault extension omp` or `agent-vault extension pi` to print the absolute extension path. Load that file with the host's `-e` option. The extensions provide only `/vault-add` and `vault_save_local`. Use one extension per host, including any existing family extension. The MCP server remains responsible for sharing and approved actions. Always wait for the masked dialog before typing a key.
 
+## Set up an authenticator
+
+Update all Vault clients that share this data directory before adding an account. Older clients may reject the new index. Keep recovery codes from your service separately. Device verification is required. The Mac flow has been tested on hardware. Windows 11 hardware verification is pending. Linux cannot enroll or display codes.
+
+1. In the service's security settings, start setting up an authenticator app. In Vault, choose **Authenticator → Add account**. Choose a public alias. Enter the Base32 setup key in the masked field or import a TOTP QR image. QR decoding runs locally. Protect the original file. Vault does not import from Apple Passwords.
+2. Save the account, choose **Show code**, then **Verify and show**. Check the account alias in the device prompt. Confirm even if Vault is already unlocked. Enter the rotating code directly in the service to complete setup. Keep your existing sign-in method until the service confirms enrollment.
+3. To allow a request, use the agent's Vault window to share the alias with that session. Review the session and account in **Approvals**. Only proceed for a sign-in you started. The agent receives a status. You enter the code yourself.
+
+The default is six digits every 30 seconds. Supported TOTP URIs can specify six or eight digits, SHA-1, SHA-256 or SHA-512 and a period of 15–120 seconds. The display closes after at most 90 seconds, on tab hide or when Vault locks. A new display requires another device check.
+
 ## What an agent receives
 
-The six tools open Vault, request private entry, check status, list shared aliases, request approval and execute an approved action. There is no tool to retrieve a key or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
+The seven tools open Vault, request private entry, check status, list shared aliases, request a verification code display, request approval and execute an approved action. There is no tool to retrieve a key, read a verification code or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
 
 Storage-only items cannot authorize network requests. Brave Search is the example integration. Vault sends a search and its credential to the fixed Brave Search endpoint after approval. The host receives result titles and links. Approvals expire five minutes after request creation. Failed attempts also consume approval. Do not include secrets in aliases, tags or queries.
 

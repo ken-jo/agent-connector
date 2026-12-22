@@ -80,19 +80,33 @@ export class VaultProtection {
   }
 
   async unlock(signal?: AbortSignal) {
+    return this.authenticate("unlock", signal);
+  }
+
+  // A code reveal needs fresh verification and cannot renew the unlock timer.
+  async confirm(signal: AbortSignal, alias: string) {
+    const scope = this.requireOpen();
+    if (!this.method) throw new VaultError("verification-unavailable");
+    await this.authenticate("confirm", signal, alias);
+    if (signal.aborted || scope !== this.requireOpen()) throw new VaultError("verification-cancelled");
+    return scope;
+  }
+
+  private async authenticate(purpose: "unlock" | "confirm", signal?: AbortSignal, alias?: string) {
     const current = this.status();
     if (this.closed || signal?.aborted) throw new VaultError("verification-cancelled");
-    if (!current.locked) return current;
+    if (!current.locked && purpose === "unlock") return current;
     if (this.prompt) throw new VaultError("busy");
     const controller = this.prompt = new AbortController();
     const stop = () => controller.abort();
     signal?.addEventListener("abort", stop, { once: true });
     try {
-      const result = await this.verify(controller.signal).catch(() => "unavailable");
+      const result = await this.verify(controller.signal, purpose, alias).catch(() => "unavailable");
       const policy = this.policy();
       this.sync(policy);
       if (controller.signal.aborted || result === "cancelled") throw new VaultError("verification-cancelled");
       if (result !== "verified") throw new VaultError("verification-unavailable");
+      if (purpose === "confirm") return this.status();
       const duration = policy.minutes * 60_000;
       this.deadline = Date.now() + duration;
       this.monotonicDeadline = performance.now() + duration;

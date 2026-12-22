@@ -17,6 +17,8 @@ export default defineConfig({
   dts: true,
   clean: true,
   async onSuccess() {
+    cpSync("node_modules/jsqr/dist/jsQR.js", "dist/vault/ui/jsQR.js");
+    cpSync("node_modules/jsqr/LICENSE", "dist/vault/jsQR-LICENSE");
     for (const area of ["local", "manager", "vault"]) {
       cpSync(`src/${area}/ui`, `dist/${area}/ui`, { recursive: true });
     }
