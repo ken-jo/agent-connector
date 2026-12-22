@@ -85,11 +85,7 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
     if (path === "/api/vault" && req.method === "GET") {
       const protection = store.protection.status();
       if (protection.locked) return json(res, { manager, protection });
-      const shared = requests ? store.search(requests.caller, "", true) : [];
-      const pending = requests?.pending().map(req => ({
-        ...req,
-        available: req.kind === "save" || shared.some(item => item.id === req.itemId && item.updatedAt === req.updatedAt),
-      })) ?? [];
+      const pending = requests?.pending() ?? [];
       return json(res, { manager, protection, status: store.status(), items: store.list(), activity: store.activity(),
         requests: pending, caller: requests?.caller ?? null });
     }

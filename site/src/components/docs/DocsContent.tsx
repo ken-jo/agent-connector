@@ -4746,15 +4746,15 @@ export function VaultGuide() {
   return (
     <DocSection id="vault" eyebrow="Agent user" title="Agent Vault">
       <Lead>
-        Save a key on this computer. Choose which aliases a running agent can
-        discover, then review the exact query before each Brave Search request.
+        Store credentials on this computer. Review each alias request and
+        approve individual actions without giving your agent the secret.
       </Lead>
       <LocalSetup page="vault" />
-      <H3 id="vault-private-entry">Save a key privately</H3>
+      <H3 id="vault-private-entry">Save a credential privately</H3>
       <Steps>
         <Steps.Item title="Choose a service" noAnchor>
-          Select <strong>Add key</strong>. Use <strong>Storage only</strong> for private storage and alias
-          discovery, or <strong>Brave Search</strong> for one-time search approvals.
+          Select <strong>Add credential</strong>. Pick an API key, token, SSH login, SSH private key,
+          web account or database. Login profiles are for storage only.
         </Steps.Item>
         <Steps.Item title="Name the key" noAnchor>
           Pick an alias that you can share, such as <C>work-search</C>. Enter the value only in the masked key field.
@@ -4772,8 +4772,9 @@ export function VaultGuide() {
       </P>
       <P>
         Saved a key in OMP? In Claude Code or Codex on the same computer, use the same
-        OS account and Vault data directory. Ask the agent to run <C>vault_open</C> and
-        choose <strong>Share alias</strong> in that session. No need to enter the key again.
+        OS account and Vault data directory. Ask the agent to call <C>vault_request_share</C> with
+        the alias. Choose <strong>Allow once</strong>, <strong>Allow for this session</strong> or
+        <strong> Deny request</strong> in the local window. No need to enter the key again.
         Sharing the alias does not configure model authentication.
       </P>
       <LocalStdio page="vault" />
@@ -4792,10 +4793,11 @@ export function VaultGuide() {
         stored keys independently. Sharing and search approvals need a local desktop browser.
       </P>
       <P>
-        Ask the agent to use <C>vault_open</C> and share an alias with this
-        session. <C>vault_search</C> returns shared IDs, aliases and service
-        labels. For a new key, <C>vault_request_save</C> uses the running terminal or opens a private
-        window. For pending requests the agent can check <C>vault_request_status</C>.
+        After approval, the first <C>vault_request_status</C> check returns an item reference.
+        A one-time reference allows one follow-up request before expiry. Only session grants
+        appear in <C>vault_search</C>. Locking, revocation or session exit ends that sharing.
+        For registration, <C>vault_request_save</C> can suggest public details using <C>prefill</C>.
+        Review them locally and enter the secret yourself.
       </P>
       <P>
         For a Brave Search key, <C>vault_request_access</C> asks you to review
@@ -4805,7 +4807,7 @@ export function VaultGuide() {
         query and authentication header. The agent receives titles and URLs.
       </P>
       <P>
-        Review decisions in <strong>Activity</strong>. In <strong>Keys</strong>,
+        Review decisions in <strong>Activity</strong>. In <strong>Credentials</strong>,
         revoke alias visibility, replace a value or delete the local entry.
         To invalidate a key at its provider, revoke it there too. Vault has no
         MCP tool for retrieving key values. Other software with control of this

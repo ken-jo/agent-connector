@@ -14,7 +14,7 @@ const sort = $("sort");
 const views = {
   keys: ["Credentials", "Store credentials on this computer and choose which sessions can find their aliases."],
   authenticator: ["Authenticator", "Generate verification codes on this device. Share only an alias with an agent."],
-  approvals: ["Approvals", "Review requests to save a key or allow a single action."],
+  approvals: ["Approvals", "Review requests to save credentials, share aliases or allow an action."],
   activity: ["Activity", "Review local key changes, sharing decisions and action results."],
 };
 const services = { totp: "Authenticator", generic: "Storage only", "brave-search": "Brave Search" };
@@ -158,13 +158,6 @@ function renderKeys() {
     }
     const controls = group("cluster", manageKey);
     if (auth) controls.prepend(button("Show code", () => reviewCode(item), "primary"));
-    if (state.caller && !shared) {
-      const caller = state.caller;
-      controls.prepend(button("Share alias", () => openDialog("Share this alias?", "Share alias", () =>
-        change("grant", { id: item.id, caller }, "Alias shared with this session."),
-        [pairs({ Alias: item.alias, Session: caller, Service: services[item.provider] }),
-          node("p", "The session can find this alias and service. Key values and local details stay private.")])));
-    }
     return group("item", info,
       group("", node("span", count ? "Discoverable" : "Private", count ? "tag ok" : "tag"),
         node("small", shared ? "Includes this session" : count ? count + (count === 1 ? " session" : " sessions") : "Only you")),
@@ -207,8 +200,8 @@ function renderRequests() {
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : req.operation?.label || "Web search") + " · " + req.alias),
-        node("small", services[req.provider] + " · " + req.caller)), deadline(req),
+      group("", node("h3", (req.kind === "share" ? "Share alias" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : req.operation?.label || "Web search") + " · " + req.alias),
+        node("small", (services[req.provider] || "Unavailable") + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
 }
@@ -220,7 +213,7 @@ function renderActivity() {
   const aliases = new Map(state.items.map(item => [item.id, item.alias]));
   const labels = {
     "code-shown": "Verification code shown", updated: "Details changed", created: "Credential added", rotated: "Credential replaced", deleted: "Credential deleted",
-    granted: "Alias shared", revoked: "Alias hidden", approved: "Approved once",
+    "shared-once": "Alias shared once", granted: "Alias shared for session", revoked: "Alias hidden", approved: "Approved once",
     denied: "Request denied", expired: "Request expired", success: "Action completed", failed: "Action failed",
   };
   const term = search.value.trim().toLowerCase();
@@ -431,7 +424,8 @@ async function refresh() {
     $("workspace").hidden = false;
     document.querySelector(".skip").hidden = false;
     $("lock").hidden = $("interval").hidden = !data.protection.method;
-    const changed = !state || JSON.stringify(state) !== JSON.stringify(data);
+    const firstLoad = !state;
+    const changed = firstLoad || JSON.stringify(state) !== JSON.stringify(data);
     state = data;
     if (display && !data.items.some(item => item.id === display.id && item.updatedAt === display.revision)) { hideDisplay(); dialog.close(); }
     if (dialog.open && pendingId && !data.requests.some(req => req.id === pendingId)) {
@@ -451,7 +445,9 @@ async function refresh() {
       : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a credential.");
     $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
     if (changed) render();
-    if (returning) $("main").focus();
+    if (firstLoad && tab() === "approvals" && data.requests.length === 1 && data.requests[0].kind === "share") {
+      review(data.requests[0]);
+    } else if (returning) $("main").focus();
   } catch {
     if (before !== revision) return;
     showUnavailable();
@@ -678,20 +674,14 @@ function keyDialog(item, request, profile = {}) {
     $("form-error").hidden = true;
   };
   content.push(input.box, details.section);
-  const share = entry("checkbox");
-  if (request) {
-    share.onchange = () => { submit.textContent = share.checked ? "Save & share alias" : "Save privately"; };
-    const checkbox = node("label", null, "check");
-    checkbox.append(share, node("span", "Let this session find the alias and service only. This does not authorize use."));
-    content.push(checkbox, denyButton(request));
-  }
+  if (request) content.push(node("small", "Saving stays private. The agent must request sharing separately."), denyButton(request));
   const save = () => {
     const value = input.read();
     const annotations = details.read(type.value);
     if (item) return change("rotate", { id: item.id, revision: item.updatedAt, value, details: annotations }, "Credential replaced.");
     const body = { alias: alias.value.trim(), provider: request ? request.provider : provider.value, value, details: annotations };
-    if (request) { body.requestId = request.id; body.share = share.checked; }
-    return change("create", body, share.checked ? "Saved and shared the alias." : "Credential saved privately.");
+    if (request) body.requestId = request.id;
+    return change("create", body, "Credential saved privately.");
   };
   openDialog(item ? "Replace credential" : "Add credential", item ? "Replace credential" : "Save privately", save, content, { requestId: request?.id });
 }
@@ -901,7 +891,7 @@ async function reveal(item, request) {
 
 function reviewCode(item, request) {
   const active = item && state.status.available && state.protection.method && item.provider === "totp" &&
-    (!request || (request.available && request.caller === state.caller && item.grants.includes(state.caller)));
+    (!request || (request.available && request.caller === state.caller && (request.duration === "once" || item.grants.includes(state.caller))));
   const recent = firstDisplay && Date.now() < firstDisplay.until;
   const hint = node("p", recent ? "You just unlocked Vault. Show codes for up to 90 seconds without another device check."
     : "Verify on your device to show codes for up to 90 seconds.");
@@ -927,19 +917,14 @@ function manage(item) {
       Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" }),
     button("Edit details", () => editDetails(item)),
     node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
-    node("p", "Shared sessions can find this alias and service until they close or you revoke visibility. Actions require separate approval."),
+    node("p", "Shared sessions can find this alias and service until Vault locks, the session ends or you revoke visibility. Actions require separate approval."),
   ];
   if (auth) content.splice(1, 2, node("small", "Only you can see verification codes. Keep backup codes from your service in a safe place."));
   for (const caller of grants) {
     content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
       change("revoke", { id, caller }, "This session can no longer find the alias."))));
   }
-  const caller = state.caller;
-  if (caller && !grants.includes(caller)) {
-    content.push(group("line", node("span", caller, "caller"), button("Share alias", () =>
-      change("grant", { id, caller }, "This session can now find the alias."))));
-  }
-  if (!caller) content.push(node("small", "To share an alias, open Vault from the agent’s MCP session."));
+  content.push(node("small", "To share this alias, ask the agent to request it by name."));
   const remove = () => openDialog(auth ? "Delete account?" : "Delete credential?", auth ? "Delete account" : "Delete credential", () =>
     change("delete", { id }, "Credential deleted."), [
       pairs({ Alias: item.alias, Service: services[item.provider] }),
@@ -962,14 +947,33 @@ function manage(item) {
 function denyButton(req) {
   return button("Deny request", () => change("deny", { requestId: req.id }, "Request denied."), "danger");
 }
+function reviewShare(req) {
+  const active = req.available && req.caller === state.caller && req.itemId && req.updatedAt;
+  const allow = duration => change("share", {
+    requestId: req.id, id: req.itemId, revision: req.updatedAt, duration,
+  }, duration === "once" ? "Shared once. The alias stays private." : "Shared until lock, revocation or session end.");
+  const content = [pairs({ Alias: req.alias, Service: services[req.provider] || "Unavailable", Session: req.caller })];
+  if (active) {
+    content.push(node("p", "Only the alias, service and a reference are shared. Secrets and connection details stay private."),
+      node("p", req.provider === "generic" ? "Allow once returns this reference once. This item is storage only." :
+        "Allow once permits one follow-up request before expiry. Actions and verification codes still require your review."),
+      button("Allow for this session", () => allow("session")),
+      node("small", "This session can find the alias until Vault locks, you revoke access or the session ends."));
+  } else {
+    content.push(node("p", "No eligible match. Check the alias, expiry or existing sharing permissions.", "warning"));
+  }
+  content.push(denyButton(req));
+  openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id });
+}
 function review(req) {
+  if (req.kind === "share") return reviewShare(req);
   if (req.kind === "authentication") return reviewCode(state.items.find(item => item.id === req.itemId), req);
   if (req.kind === "save" && state.status.available) return keyDialog(null, req);
   const operation = req.operation || (req.provider === "brave-search"
     ? { id: "web-search", destination: "api.search.brave.com" } : null);
   const active = state.status.available && req.kind === "access" && operation?.id === "web-search"
     && operation.destination && req.available !== false && state.caller === req.caller
-    && state.items.some(item => item.id === req.itemId && item.grants.includes(req.caller));
+    && state.items.some(item => item.id === req.itemId && (req.duration === "once" || item.grants.includes(req.caller)));
   const content = [pairs({
     Session: req.caller, Alias: req.alias, Service: services[req.provider], Expires: date(req.expiresAt),
   })];

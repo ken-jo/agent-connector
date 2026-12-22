@@ -8,11 +8,11 @@ import { VaultError, type VaultStore, type VaultItem } from "./store.js";
 import { prefillSchema, validatePrefill } from "./credentials.js";
 
 type Body = Record<string, unknown>;
-type State = "pending" | "saved" | "approved" | "denied" | "expired" | "used" | "failed" | "shown";
+type State = "pending" | "saved" | "approved" | "denied" | "expired" | "used" | "failed" | "shown" | "shared";
 interface Request {
   id: string;
   caller: string;
-  kind: "save" | "access" | "authentication";
+  kind: "save" | "access" | "authentication" | "share";
   alias: string;
   provider: VaultItem["provider"];
   itemId?: string;
@@ -22,6 +22,8 @@ interface Request {
   state: State;
   terminal?: boolean;
   prefill?: Body;
+  duration?: "once" | "session";
+  delivered?: boolean;
 }
 
 function field(value: unknown, max = 96): string {
@@ -53,13 +55,18 @@ export class VaultRequests {
   private expire() {
     const scope = this.store.protection.scope();
     if (this.scope !== scope) {
+      if (this.scope) this.store.endSession(this.caller);
       this.entries.clear();
       this.scope = scope;
+      scope.addEventListener("abort", () => {
+        this.entries.clear();
+        try { this.store.endSession(this.caller); } catch { /* retry before serving the next scope */ }
+      }, { once: true });
     }
     const time = this.now();
     for (const [id, req] of this.entries) {
       if (req.expiresAt > time) continue;
-      if (req.state === "pending" || req.state === "approved") {
+      if (req.state === "pending" || req.state === "approved" || req.state === "shared") {
         req.state = "expired";
         delete req.prefill;
         if (!this.store.protection.status().locked) this.store.record("expired", req.itemId ?? "", this.caller);
@@ -71,7 +78,53 @@ export class VaultRequests {
   pending() {
     this.expire();
     return Array.from(this.entries.values()).filter(r => r.state === "pending" && !r.terminal)
-      .map(r => ({ ...r, operation: r.kind === "access" ? operationFor(r.provider) : undefined }));
+      .map(r => {
+        if (r.kind === "share") {
+          const item = this.store.shareCandidate(r.alias);
+          return { ...r, alias: item?.alias ?? r.alias, provider: item?.provider,
+            itemId: item?.id, updatedAt: item?.updatedAt, available: !!item && !item.grants.includes(this.caller),
+            operation: undefined };
+        }
+        return { ...r, available: r.kind === "save" || !!this.current(r),
+          operation: r.kind === "access" ? operationFor(r.provider) : undefined };
+      });
+  }
+
+  share(body: Body) {
+    const req = this.get(body.requestId, "pending");
+    if (req.kind !== "share" || (body.duration !== "once" && body.duration !== "session")) throw new VaultError("invalid-request");
+    const item = this.store.reviewShare(req.alias, field(body.id), field(body.revision), this.caller, body.duration);
+    Object.assign(req, { state: "shared", duration: body.duration, provider: item.provider,
+      alias: item.alias, itemId: item.id, updatedAt: item.updatedAt });
+  }
+
+  private current(req: Request) {
+    const item = req.duration === "once" ? this.store.shareCandidate(req.alias) :
+      this.store.search(this.caller, "", true).find(v => v.id === req.itemId);
+    return item && item.id === req.itemId && item.updatedAt === req.updatedAt && item.provider === req.provider ? item : undefined;
+  }
+
+  private status(id: unknown) {
+    const req = this.get(id);
+    if (req.kind !== "share" || req.state !== "shared" || req.delivered) return { state: req.state };
+    const item = this.current(req);
+    if (!item) throw new VaultError("access-changed");
+    req.delivered = true;
+    // Use a request-local handle. A one-off review never grants search access.
+    return { state: req.state, duration: req.duration, alias: item.alias, provider: item.provider,
+      itemId: req.duration === "once" ? req.id : item.id };
+  }
+
+  private followUp(id: unknown, kind: "access" | "authentication", query?: string) {
+    this.expire();
+    const ticket = this.entries.get(field(id));
+    const once = ticket?.kind === "share" && ticket.duration === "once" && ticket.state === "shared" && ticket.delivered;
+    const item = once ? this.current(ticket) : this.store.search(this.caller, "", true).find(v => v.id === id);
+    if (!item || (kind === "access" ? !operationFor(item.provider) :
+      item.provider !== "totp" || !this.store.protection.status().method)) throw new VaultError("not-available");
+    if (once) ticket.state = "used"; // reserve before any asynchronous window launch
+    return this.request({ kind, alias: item.alias, provider: item.provider, query, itemId: item.id,
+      updatedAt: item.updatedAt, duration: once ? "once" : "session" }, once ? ticket.expiresAt : undefined);
   }
 
   private get(id: unknown, state?: State) {
@@ -81,10 +134,11 @@ export class VaultRequests {
     return req;
   }
 
-  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill">) {
+  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill" | "duration">,
+    expiresAt = this.now() + 300_000) {
     this.expire();
     if ([...this.entries.values()].filter(r => r.state === "pending").length >= 5 || this.entries.size >= 100) throw new McpError("Request limit reached.");
-    const req: Request = { ...details, caller: this.caller, id: randomUUID(), expiresAt: this.now() + 300_000, state: "pending" };
+    const req: Request = { ...details, caller: this.caller, id: randomUUID(), expiresAt, state: "pending" };
     this.entries.set(req.id, req);
     const scope = this.scope!;
     if (req.kind === "save" && !req.prefill && validPrivateInput(req)) {
@@ -119,10 +173,9 @@ export class VaultRequests {
     return { requestId: req.id, state: req.state, expiresAt: req.expiresAt };
   }
 
-  private shared(id: unknown, approval?: Request) {
-    const item = this.store.search(this.caller, "", true).find(v => v.id === id);
-    if (!item || !operationFor(item.provider) ||
-      (approval && (item.updatedAt !== approval.updatedAt || item.provider !== approval.provider))) {
+  private shared(approval: Request) {
+    const item = this.current(approval);
+    if (!item || !operationFor(item.provider)) {
       throw new VaultError("not-available");
     }
     return item;
@@ -131,17 +184,16 @@ export class VaultRequests {
   save(body: Body) {
     const req = this.get(body.requestId, "pending");
     if (req.kind !== "save" || body.provider !== req.provider) throw new VaultError("invalid-request");
-    const item = this.store.create(field(body.alias), req.provider, body.value, body.details);
+    this.store.create(field(body.alias), req.provider, body.value, body.details);
     req.state = "saved";
     delete req.prefill;
-    if (body.share === true) this.store.grant(item.id, this.caller);
   }
 
   decide(id: unknown, allow: boolean) {
     const req = this.get(id, "pending");
     if (allow) {
       if (req.kind !== "access") throw new VaultError("invalid-request");
-      this.shared(req.itemId, req);
+      this.shared(req);
     }
     const state = allow ? "approved" : "denied";
     this.store.record(state, req.itemId ?? "", this.caller);
@@ -155,14 +207,14 @@ export class VaultRequests {
     const req = this.get(id, "pending");
     if (req.kind !== "authentication" || !req.itemId) throw new VaultError("invalid-request");
     const check = () => {
-      if (this.get(id, "pending") !== req || !this.store.search(this.caller, "", true).some(item =>
-        item.id === req.itemId && item.provider === "totp" && item.updatedAt === req.updatedAt)) {
+      if (this.get(id, "pending") !== req || !this.current(req)) {
         throw new VaultError("access-changed");
       }
     };
     const item = this.store.list().find(item => item.id === req.itemId);
     if (!item) throw new VaultError("not-available");
-    const view = await this.store.showCode(item.id, item.updatedAt, signal, unlockToken, { caller: this.caller, check });
+    const view = await this.store.showCode(item.id, item.updatedAt, signal, unlockToken,
+      { caller: this.caller, check, once: req.duration === "once" });
     req.state = "shown";
     return view;
   }
@@ -172,7 +224,7 @@ export class VaultRequests {
     if (req.kind !== "access" || !req.query || !req.itemId || !req.updatedAt) throw new VaultError("invalid-request");
     req.state = "used"; // consume before async I/O, even when the provider fails
     try {
-      const item = this.shared(req.itemId, req);
+      const item = this.shared(req);
       const signals = [this.store.protection.requireOpen(), this.stop.signal];
       if (cancelled) signals.push(cancelled);
       const signal = AbortSignal.any(signals);
@@ -186,8 +238,8 @@ export class VaultRequests {
       const answer = await this.store.withSecret(item.id, key => {
         if (this.now() >= req.expiresAt) throw new VaultError("invalid-request");
         return runSearch(req.provider, query, key, this.send ?? fetch, signal);
-      }, { caller: this.caller, updatedAt: req.updatedAt, provider: req.provider });
-      this.shared(item.id, req);
+      }, { caller: this.caller, updatedAt: req.updatedAt, provider: req.provider, once: req.duration === "once" });
+      this.shared(req);
       if (signal.aborted) throw new VaultError("vault-locked");
       this.store.record("success", item.id, this.caller);
       return answer;
@@ -204,7 +256,7 @@ export class VaultRequests {
   tools(): McpTool[] {
     const tools: McpTool[] = [
       {
-        name: "vault_open", description: "Open the local Vault so the user can share aliases with this session. Never ask for a key in chat.",
+        name: "vault_open", description: "Open the local Vault for management. Use vault_request_share for a specific public alias. Never ask for a key in chat.",
         inputSchema: schema({}),
         run: async () => { await this.launch("keys"); return { state: "opened", session: this.caller }; },
       },
@@ -228,12 +280,20 @@ export class VaultRequests {
         },
       },
       {
-        name: "vault_request_status", description: "Check this session's save or approval request.",
-        inputSchema: schema({ requestId: str }, ["requestId"]),
-        run: args => ({ state: this.get(args.requestId).state }),
+        name: "vault_request_share", description: "Ask locally for one public alias by exact name, even when locked. The user decides once, session or deny. Check vault_request_status for the approved itemId. Never send a key or password.",
+        inputSchema: schema({ alias: str }, ["alias"]),
+        run: args => {
+          if (Object.keys(args).some(k => k !== "alias")) throw new VaultError("invalid-input");
+          return this.request({ kind: "share", alias: field(args.alias), provider: "generic" });
+        },
       },
       {
-        name: "vault_search", description: "Find aliases shared with this session. A private save in any host stays hidden until the user shares the alias via vault_open. Generic keys are storage only.",
+        name: "vault_request_status", description: "Check this session's request. An approved share returns an itemId once. A one-time handle allows one follow-up request for a supported operation. Generic credentials are storage only.",
+        inputSchema: schema({ requestId: str }, ["requestId"]),
+        run: args => this.status(args.requestId),
+      },
+      {
+        name: "vault_search", description: "Find aliases allowed for this session. For a private alias use vault_request_share. One-time shares are never listed. Generic credentials are storage only.",
         annotations: { readOnlyHint: true },
         inputSchema: schema({ query: str }),
         run: args => this.store.search(this.caller, (args.query ?? "") as string).map(({id,alias,provider}) => ({id,alias,provider})),
@@ -242,21 +302,12 @@ export class VaultRequests {
         name: "vault_request_authentication",
         description: "Ask the user to review a shared Authenticator account locally. The user enters the code directly in the trusted service. Never ask for the code or setup key. Status shown means the code was displayed, not that login succeeded.",
         inputSchema: schema({ itemId: str }, ["itemId"]),
-        run: args => {
-          const item = this.store.search(this.caller, "", true).find(v => v.id === args.itemId && v.provider === "totp");
-          if (!item || !this.store.protection.status().method) throw new VaultError("not-available");
-          return this.request({ kind: "authentication", alias: item.alias, provider: item.provider,
-            itemId: item.id, updatedAt: item.updatedAt });
-        },
+        run: args => this.followUp(args.itemId, "authentication"),
       },
       {
         name: "vault_request_access", description: "Request one web search with a shared search key for the exact query shown to the user. No private data in query.",
         inputSchema: schema({ itemId: str, query: str }, ["itemId", "query"]),
-        run: args => {
-          const item = this.shared(args.itemId);
-          return this.request({ kind: "access", alias: item.alias, provider: item.provider,
-            query: field(args.query, 400), itemId: item.id, updatedAt: item.updatedAt });
-        },
+        run: args => this.followUp(args.itemId, "access", field(args.query, 400)),
       },
       {
         name: "vault_run_action", description: "Run one previously approved search once. Only the approval ID is accepted.",
@@ -267,11 +318,12 @@ export class VaultRequests {
     return tools.map(tool => {
       // The model may open a local window or queue a private save, but never
       // initiate device verification, change policy or reuse an old approval.
-      if (["vault_open", "vault_request_save", "vault_request_status"].includes(tool.name)) return tool;
+      if (["vault_open", "vault_request_save", "vault_request_share", "vault_request_status"].includes(tool.name)) return tool;
       return { ...tool, run: (args, context) => {
         if (this.store.protection.status().locked) {
           throw new McpError("Vault locked. Use vault_open and ask the user to unlock it locally.");
         }
+        this.expire();
         return tool.run(args, context);
       } };
     });
@@ -298,9 +350,9 @@ export function editVault(store: VaultStore, requests: VaultRequests | undefined
     case "details": store.updateDetails(id(), body.details, body.revision); break;
     case "rotate": store.rotate(id(), body.value, body.details, body.revision); break;
     case "delete": store.delete(id()); break;
-    case "grant":
-      if (!requests || body.caller !== requests.caller) throw new VaultError("invalid-caller");
-      store.grant(id(), requests.caller);
+    case "share":
+      if (!requests) throw new VaultError("invalid-caller");
+      requests.share(body);
       break;
     case "revoke": store.revoke(id(), field(body.caller)); break;
     case "clear": store.clearActivity(); break;

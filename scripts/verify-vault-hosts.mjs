@@ -35,7 +35,8 @@ createInterface({ input: process.stdin }).on("line", line => {
 });
 createInterface({ input: child.stdout }).on("line", line => {
   const { id, result } = JSON.parse(line);
-  if (requests.get(id) === "tools/list" && result?.tools?.length === 7 &&
+  if (requests.get(id) === "tools/list" && result?.tools?.length === 8 &&
+      result.tools.some(t => t.name === "vault_request_share") &&
       result.tools.some(t => t.name === "vault_search") &&
       result.tools.some(t => t.name === "vault_request_authentication")) record("listed");
   if (requests.get(id) === "vault_search") {

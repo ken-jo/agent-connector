@@ -94,9 +94,18 @@ try {
     const { firstDisplay } = await post("unlock", {});
     assert(firstDisplay?.token);
     const account = authStore.create("Example", "totp", seed);
-    authStore.grant(account.id, auth.caller);
     const runTool = (name, args) => auth.tools().find(tool => tool.name === name).run(args);
-    const request = await runTool("vault_request_authentication", { itemId: account.id });
+    const share = async (item, duration) => {
+      const { requestId } = await runTool("vault_request_share", { alias: item.alias });
+      await post("share", { requestId, id: item.id, revision: item.updatedAt, duration });
+      const receipt = await runTool("vault_request_status", { requestId });
+      assert.equal(receipt.duration, duration);
+      return receipt.itemId;
+    };
+    const itemId = await share(account, "once");
+    assert.deepEqual(await runTool("vault_search", {}), []);
+    const request = await runTool("vault_request_authentication", { itemId });
+    assert.throws(() => runTool("vault_request_authentication", { itemId }), /not-available/);
     const view = await post("show-code", { requestId: request.requestId, unlockToken: firstDisplay.token });
     assert.equal(prompts, 1);
     assert(/^\d{6}$/.test(view.code));
@@ -121,7 +130,9 @@ try {
       const secret = randomUUID();
       const record = { connection: profile, ...(kind === "ssh-key" ? { privateKey, passphrase: secret } : { password: secret }) };
       const details = { kind, tags: ["example"], scopes: [] };
-      await post("create", { requestId, provider: "generic", alias, value: record, details, share: true });
+      await post("create", { requestId, provider: "generic", alias, value: record, details });
+      assert.deepEqual(await runTool("vault_search", {}), []);
+      await share(authStore.list()[0], "session");
       const [saved] = authStore.list();
       const query = await runTool("vault_search", {});
       assert.deepEqual(query, [{ alias, id: saved.id, provider: "generic" }]);

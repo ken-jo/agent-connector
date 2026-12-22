@@ -58,7 +58,7 @@ const SERVICE = "agent-vault";
 const MAX_EVENTS = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const REQUEST_EVENTS = new Set(["approved", "denied", "expired", "success", "failed"]);
-const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "revoked", "updated", "code-shown"]);
+const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "shared-once", "revoked", "updated", "code-shown"]);
 const isId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 
 function isCaller(caller: string): boolean {
@@ -96,6 +96,20 @@ function itemOf(state: State, id: string): StoredItem {
   const item = state.items.find(row => row.id === id);
   if (!item) throw new VaultError("not-found");
   return item;
+}
+
+function revokeGrants(state: State, caller?: string) {
+  let changed = false;
+  for (const item of state.items) {
+    for (const session of Object.keys(item.grantedAt)) {
+      if (caller && session !== caller) continue;
+      delete item.grantedAt[session];
+      item.updatedAt = nextRevision(item.updatedAt);
+      append(state, "revoked", item.id, session);
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function publicItem({ id, alias, provider, updatedAt, grantedAt, details }: StoredItem, caller?: string): VaultItem {
@@ -244,6 +258,7 @@ export class VaultStore {
         const previous = state.protection ?? initialPolicy;
         if (minutes !== undefined) this.protection.requireOpen(previous);
         state.protection = { epoch: randomUUID(), minutes: minutes ?? previous.minutes };
+        revokeGrants(state);
         writePrivateJson(this.path, state);
       });
     } finally { this.protection.invalidate(); }
@@ -253,15 +268,7 @@ export class VaultStore {
   endSession(caller: string) {
     if (!isCaller(caller)) throw new VaultError("invalid-caller");
     this.exclusiveRaw(state => {
-      let changed = false;
-      for (const item of state.items) {
-        if (!Object.hasOwn(item.grantedAt, caller)) continue;
-        delete item.grantedAt[caller];
-        item.updatedAt = nextRevision(item.updatedAt);
-        append(state, "revoked", item.id, caller);
-        changed = true;
-      }
-      if (changed) writePrivateJson(this.path, state);
+      if (revokeGrants(state, caller)) writePrivateJson(this.path, state);
     });
   }
 
@@ -440,6 +447,27 @@ export class VaultStore {
     return this.setGrant(id, caller, true);
   }
 
+  /** Resolve only in the unlocked review window, never as an MCP lookup. */
+  shareCandidate(alias: string) {
+    const item = this.state().items.find(row => normalize(row.alias) === normalize(alias) && !expired(row.details));
+    return item && publicItem(item);
+  }
+
+  reviewShare(alias: string, id: string, revision: string, caller: string, duration: "once" | "session") {
+    if (!isCaller(caller)) throw new VaultError("invalid-caller");
+    return this.update(state => {
+      const item = itemOf(state, id);
+      if (normalize(item.alias) !== normalize(alias) || item.updatedAt !== revision || expired(item.details)
+          || Object.hasOwn(item.grantedAt, caller)) throw new VaultError("access-changed");
+      if (duration === "session") {
+        item.updatedAt = nextRevision(item.updatedAt);
+        item.grantedAt[caller] = item.updatedAt;
+      }
+      append(state, duration === "session" ? "granted" : "shared-once", id, caller);
+      return publicItem(item, caller);
+    });
+  }
+
   revoke(id: string, caller: string): VaultItem {
     return this.setGrant(id, caller, false);
   }
@@ -502,7 +530,7 @@ export class VaultStore {
   // A short-lived display is local to one UI process. No seed or code is
   // cached here, persisted in the index, or exposed as an MCP tool result.
   async showCode(id: string, revision: string, signal: AbortSignal, unlockToken?: string, request?: {
-    caller: string; check: () => void;
+    caller: string; check: () => void; once?: boolean;
   }) {
     const item = itemOf(this.state(), id);
     if (item.provider !== "totp" || item.updatedAt !== revision) throw new VaultError("access-changed");
@@ -511,7 +539,7 @@ export class VaultStore {
     if (scope.aborted || signal.aborted) throw new VaultError("verification-cancelled");
     request?.check();
     const display = {
-      token: randomUUID(), id, revision, scope, caller: request?.caller,
+      token: randomUUID(), id, revision, scope, caller: request?.once ? undefined : request?.caller,
       until: Math.min(Date.now() + 90_000, this.protection.status().expiresAt ?? 0),
     };
     this.display = display;
@@ -547,7 +575,7 @@ export class VaultStore {
 
   /** Internal to an approved provider action. Never return credentials over MCP. */
   withSecret<T>(id: string, fn: (value: string) => T, approval?: {
-    caller: string; updatedAt: string; provider?: ProviderId;
+    caller: string; updatedAt: string; provider?: ProviderId; once?: boolean;
   }): T {
     return this.exclusive(state => {
       const item = itemOf(state, id);
@@ -555,8 +583,7 @@ export class VaultStore {
       if (expired(item.details)) throw new VaultError("key-expired");
       if (approval && (!operationFor(item.provider) || !isCaller(approval.caller)
         || (approval.provider !== undefined && approval.provider !== item.provider)
-        || !Object.hasOwn(item.grantedAt, approval.caller)
-        || item.grantedAt[approval.caller] !== approval.updatedAt)) {
+        || (approval.once ? item.updatedAt : item.grantedAt[approval.caller]) !== approval.updatedAt)) {
         throw new VaultError("access-changed");
       }
       return fn(this.readValue(item, state));

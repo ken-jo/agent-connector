@@ -63,10 +63,13 @@ function checkMcp(version, bin, ...args) {
   const [hello, list, search] = replies.map(r => r.result);
   assert.deepEqual(hello.serverInfo, { name: "agent-vault", version });
   assert.deepEqual(list.tools.map(t => t.name).sort(), [
-    "vault_open", "vault_request_access", "vault_request_authentication", "vault_request_save", "vault_request_status",
+    "vault_open", "vault_request_access", "vault_request_authentication", "vault_request_save", "vault_request_share", "vault_request_status",
     "vault_run_action", "vault_search",
   ]);
   const authentication = list.tools.find(t => t.name === "vault_request_authentication");
+  const sharing = list.tools.find(t => t.name === "vault_request_share").inputSchema;
+  assert.deepEqual(Object.keys(sharing.properties), ["alias"]);
+  assert.equal(sharing.additionalProperties, false);
   const prefill = list.tools.find(t => t.name === "vault_request_save").inputSchema.properties.prefill;
   assert.equal(prefill.additionalProperties, false);
   assert.deepEqual(prefill.required, ["kind"]);

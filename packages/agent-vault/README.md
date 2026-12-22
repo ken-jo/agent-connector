@@ -54,13 +54,19 @@ Update all Vault clients that share this data directory before adding an account
 
 1. In the service's security settings, start setting up an authenticator app. In Vault, choose **Authenticator → Add account**. Choose a public alias. Enter the Base32 setup key in the masked field or import a TOTP QR image. QR decoding runs locally. Protect the original file. Vault does not import from Apple Passwords.
 2. Save the account, choose **Show code** and check the account alias before confirming. The first display in the tab you just unlocked can use that device check for 60 seconds. Hiding or reloading the tab clears this option. Otherwise choose **Verify and show** and confirm on your device. Enter the rotating code directly in the service to complete setup. Keep your existing sign-in method until the service confirms enrollment.
-3. To allow a request, use the agent's Vault window to share the alias with that session. Review the session and account in **Approvals**. Only proceed for a sign-in you started. The agent receives a status. You enter the code yourself.
+3. Ask the agent to request the account alias. Review the session and account in **Approvals**. Only proceed for a sign-in you started. The agent receives a status. You enter the code yourself.
 
 The default is six digits every 30 seconds. Supported TOTP URIs can specify six or eight digits, SHA-1, SHA-256 or SHA-512 and a period of 15–120 seconds. The display closes after at most 90 seconds, on tab hide or when Vault locks. The next display requires a new device check. Displaying a code never extends your unlock period.
 
 ## What an agent receives
 
-The seven tools open Vault, request private entry, check status, list shared aliases, request a verification code display, request approval and execute an approved action. There is no tool to retrieve a key, read a verification code or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
+Saving never grants visibility. To request a specific entry, call `vault_request_share` with `{"alias":"work-search"}`. The host cannot choose the duration. The initial result is the same for an unknown or private alias. Unlock locally if needed, then check the alias and session.
+
+- **Allow once** returns the alias, service and a temporary `itemId` on the first approved `vault_request_status` check. The alias stays out of `vault_search`. For a supported service, this handle permits one follow-up request within the original five-minute window. A separate review is still required to run a search or show a code.
+- **Allow for this session** makes only that alias discoverable until the session ends, Vault locks or you revoke it in **Manage**. A session is a running MCP server process and may span multiple chats.
+- **Deny request** returns a denied status. Closing the dialog leaves the request pending until it expires.
+
+The eight tools cannot retrieve a key, read a verification code or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
 
 Storage-only items cannot authorize network requests. Brave Search is the example integration. Vault sends a search and its credential to the fixed Brave Search endpoint after approval. The host receives result titles and links. Approvals expire five minutes after request creation. Failed attempts also consume approval. Do not include secrets in aliases, tags or queries.
 

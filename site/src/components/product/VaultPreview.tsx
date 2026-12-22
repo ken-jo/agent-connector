@@ -7,6 +7,7 @@ type Stage = typeof stages[number] | "Approved" | "Denied" | "Private";
 // This public walkthrough has no key field, persistence or network access.
 export function VaultPreview() {
   const [stage, setStage] = useState<Stage>("Save");
+  const [session, setSession] = useState(false);
   const decision = useRef<HTMLDivElement>(null);
   function advance(next: Stage) {
     setStage(next);
@@ -39,8 +40,8 @@ export function VaultPreview() {
             <p>In the local app, the value goes into your operating system’s credential store. Your agent receives a save status.</p>
           </>}
           {stage === "Share" && <>
-            <h2>Share this alias with Cursor?</h2>
-            <p>This session can find the entry ID, alias and service. The key stays hidden. Searches still need your approval.</p>
+            <h2>Cursor requested work-search</h2>
+            <p>Share a reference once or allow discovery until lock, revocation or session exit. Searches still need approval.</p>
           </>}
           {stage === "Review" && <>
             <h2>Allow one Brave search?</h2>
@@ -48,7 +49,7 @@ export function VaultPreview() {
           </>}
           {stage === "Private" && <>
             <h2><LockKeyhole size={20} /> Alias kept private</h2>
-            <p>The key stays on your device. Cursor cannot discover this entry. You can share the alias later in the session’s Vault window.</p>
+            <p>The key stays on your device. Cursor cannot discover this entry. It can request the alias again later.</p>
           </>}
           {stage === "Approved" && <>
             <h2><ShieldCheck size={20} /> One search approved</h2>
@@ -56,12 +57,13 @@ export function VaultPreview() {
           </>}
           {stage === "Denied" && <>
             <h2><X size={20} /> Search denied</h2>
-            <p>The query stays local. The alias remains visible to this session until you revoke access in Keys.</p>
+            <p>The query stays local. {session ? "Revoke session sharing in Credentials or lock Vault." : "The one-time reference is spent."}</p>
           </>}
         </div>
         <div className="ac-actions">
           {stage === "Save" && <button className="ac-button primary" onClick={() => advance("Share")}>Save sample key</button>}
-          {stage === "Share" && <button className="ac-button primary" onClick={() => advance("Review")}>Share alias</button>}
+          {stage === "Share" && <button className="ac-button primary" onClick={() => { setSession(false); advance("Review"); }}>Allow once</button>}
+          {stage === "Share" && <button className="ac-button" onClick={() => { setSession(true); advance("Review"); }}>Allow for this session</button>}
           {stage === "Share" && <button className="ac-button" onClick={() => advance("Private")}>Keep private</button>}
           {stage === "Review" && <>
             <button className="ac-button primary" onClick={() => advance("Approved")}>Approve once</button>

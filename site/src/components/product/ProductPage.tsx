@@ -166,7 +166,7 @@ function Vault() {
       </section>
       <Steps items={[
         { title: "Store privately", body: "Enter the key in a local masked field or a private terminal. Vault stores it in macOS Keychain, Linux Secret Service or Windows Credential Manager.", to: "/docs/user/vault#vault-terminal", link: "Terminal input" },
-        { title: "Share by session", body: "In the window opened by Vault MCP, choose which aliases this session can find. Generic keys support storage and discovery only. Revoke visibility in Keys.", to: "/users/mcp?server=vault", link: "Connect Vault" },
+        { title: "Review each alias", body: "When an agent requests an alias, allow it once, allow it for this session or deny it. Locking Vault ends session sharing.", to: "/users/mcp?server=vault", link: "Connect Vault" },
         { title: "Review each search", body: "Brave Search requires a separate decision in your local browser for each query. Approval expires five minutes after the request. Review past decisions in Activity.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
       ]} />
       <LaunchApp command="vault" />

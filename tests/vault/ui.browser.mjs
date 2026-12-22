@@ -162,8 +162,7 @@ test("a server-side lock immediately removes private input without a second subm
   await api.open();
   await page.getByText("Review", { exact: true }).click();
   assert.equal(await page.locator("#submit").textContent(), "Save privately");
-  await page.locator(".check input").check();
-  assert.equal(await page.locator("#submit").textContent(), "Save & share alias");
+  assert.equal(await page.locator(".check input").count(), 0);
   await page.locator(".key-entry").fill("synthetic");
   api.failure = { status: 423, code: "vault-locked" };
   api.protection.locked = true;
@@ -282,7 +281,7 @@ test("an SSH draft is editable, unshared and missing its password until the user
     assert.equal(await input(name).inputValue(), expected);
   }
   assert.equal(await input("Password").getAttribute("type"), "password");
-  assert.equal(await page.locator(".check input").isChecked(), false);
+  assert.equal(await page.locator(".check input").count(), 0);
   assert(await page.locator("#modal").evaluate(el => el.scrollWidth <= el.clientWidth));
   await input("Port").fill("2022");
   await input("Username").fill("corrected");
@@ -290,7 +289,7 @@ test("an SSH draft is editable, unshared and missing its password until the user
   await input("Password").fill("fixture-password");
   await page.locator("#submit").click();
   await page.locator("#modal").waitFor({ state: "hidden" });
-  assert.equal(body.share, false);
+  assert.equal(body.share, undefined);
   assert.deepEqual(body.value.connection,{ host: prefill.host, port: 2022, username: "corrected" });
   assert.equal(body.details.kind, "ssh-login");
   assert.equal(body.value.password, "fixture-password");
@@ -332,4 +331,29 @@ test("credential types replace private fields and accept a local multiline key f
   assert.equal(body.value.passphrase,"test-passphrase");
   assert.equal(body.provider,"generic");
   assert(!JSON.stringify(body).includes("test-password"));
+});
+
+test("a share request opens a private decision for one alias, with no implicit permission", async t => {
+  for (const [label, duration] of [["Allow once", "once"], ["Allow for this session", "session"], ["Deny request", null]]) {
+    const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+    const item = vault.items[0];
+    item.grants = [];
+    vault.requests = [{ id: "req", kind: "share", caller: vault.caller, provider: item.provider, itemId: item.id,
+      updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000 }];
+    let body;
+    await page.route("**/api/vault/" + (duration ? "share" : "deny"), route => {
+      body = route.request().postDataJSON();
+      vault.requests = [];
+      return route.fulfill({ json: { ok: true } });
+    });
+    await open();
+    const modal = page.getByRole("dialog");
+    await modal.getByText("Share this alias?").waitFor();
+    assert.equal(body, undefined);
+    assert.match(await modal.textContent(), /Research key/);
+    assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await modal.getByRole("button", { name: label, exact: true }).click();
+    await modal.waitFor({ state: "hidden" });
+    assert.deepEqual(body, duration ? { requestId: "req", id: item.id, revision: item.updatedAt, duration } : { requestId: "req" });
+  }
 });

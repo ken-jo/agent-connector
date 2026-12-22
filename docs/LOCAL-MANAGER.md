@@ -72,9 +72,9 @@ Use a build with Authenticator support in every host sharing this Vault before
 adding accounts. Follow the [setup steps](../packages/agent-vault/README.md#set-up-an-authenticator)
 to enroll a TOTP account. A six-digit code cannot be used as a setup key.
 
-In the window opened by `vault_open`, go to **Authenticator** and share the
-account alias with that session. The host can find the account with
-`vault_search` and send its `itemId` to `vault_request_authentication`.
+Ask the host to call `vault_request_share` for the account alias. Approve once
+or for the current session. The host can send the `itemId` returned by
+`vault_request_status` to `vault_request_authentication`.
 Review the account and session before allowing or denying the request. The first display within 60 seconds in the tab you unlocked can use that device verification. Other displays require a new check.
 After approval, type the code directly into the service. The host can use
 `vault_request_status` with the request ID. The `shown` state records a local
@@ -107,8 +107,8 @@ and receive the final status. This requires trusting OMP and its loaded
 extensions with local input. Use the standalone terminal if you prefer to
 keep that input outside the host process.
 
-These entry paths create a new key with sharing off. Use `vault_open` for
-session sharing, rotation and approvals. The MCP tool `vault_request_save`
+These entry paths keep the new credential private. Use `vault_open` for
+management and revocation. The MCP tool `vault_request_save`
 prefers a running receiver for supported public labels, then uses a local browser if no receiver is available.
 An optional `prefill` object opens an editable local browser form directly.
 Use the [credential field guide](../packages/agent-vault/README.md#review-a-suggested-credential)
@@ -121,9 +121,10 @@ These login profiles support storage and replacement only.
 On one computer, OMP, Claude Code and Codex can use the same Vault under the
 same OS account and data directory (default `~/.agent-connector`). If you set
 `AGENT_CONNECTOR_DATA_DIR`, use the same directory for each host. After a
-private save in OMP, connect Agent Vault MCP in the other host. Ask it to open
-Vault with `vault_open`. Select **Share alias** for that session and confirm.
-The agent can then use `vault_search`. Each new session needs its own grant.
+private save in OMP, connect Agent Vault MCP in the other host. Ask it to call
+`vault_request_share` with the exact alias. Choose **Allow once**, **Allow for this session**
+or **Deny request** in the local window. Only session grants appear in `vault_search`.
+They end on lock, revocation or MCP process exit. A process can span multiple chats.
 Storage-only entries cannot perform actions or supply model login credentials.
 Brave Search entries can run one reviewed query per approval.
 
@@ -247,9 +248,10 @@ Vault window can manage the same stored keys but has no current MCP caller.
    “Work search”. `vault_request_save` takes the alias, service and optional suggestions. Enter the
    value only in the private terminal or local masked field. The agent can check
    `vault_request_status`. Saving does not test the key with the service.
-2. **Share an alias.** Use `vault_open` to choose which entries this session may
-   discover. `vault_search` returns shared IDs, aliases and service labels.
-   Give aliases public-friendly names. Another MCP session needs its own grant.
+2. **Review an alias request.** After `vault_request_share`, the first approved
+   `vault_request_status` response returns an alias, service and `itemId`.
+   A one-time ID allows one supported follow-up request before the original
+   five-minute deadline. Another MCP session needs its own grant.
 3. **Approve a search.** For a Brave Search entry, `vault_request_access` opens
    the exact query for review. Approve once or deny. Pending and approved
    requests expire five minutes after creation. `vault_run_action` consumes

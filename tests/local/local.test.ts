@@ -99,7 +99,9 @@ it("keeps the browser save private until sharing, and exposes only status to MCP
   expect(await invoke(r,"vault_request_status",{requestId:id})).toEqual({state:"saved"});
   expect(await invoke(r,"vault_search",{})).toEqual([]);
   const item = store.list()[0]!;
-  await api("vault/grant",{id:item.id,caller:r.caller});
+  expect((await api("vault/grant",{id:item.id,caller:r.caller})).status).toBe(400);
+  const share = await invoke(r, "vault_request_share", { alias: item.alias });
+  expect((await api("vault/share", { requestId: share.requestId, id: item.id, revision: item.updatedAt, duration: "session" })).status).toBe(200);
   expect(await invoke(r,"vault_search",{query:"my"})).toEqual([{id:item.id,provider:"brave-search",alias:"My search"}]);
   const access = await invoke(r,"vault_request_access",{itemId:item.id,query:"release notes"});
   expect((await api("vault/deny",{requestId:access.requestId})).status).toBe(200);
@@ -294,6 +296,7 @@ it("invalidates a one-use MCP approval across lock and reauthentication", async 
   await expect(invoke(agent, "vault_run_action", pending)).rejects.toThrow("Vault locked");
   await guarded.protection.unlock();
   await expect(invoke(agent, "vault_run_action", pending)).rejects.toThrow("invalid-request");
+  expect(await invoke(agent,"vault_search",{})).toEqual([]);
   expect(send).not.toHaveBeenCalled();
   guarded.lockAll();
   agent.close();
@@ -316,7 +319,7 @@ it("offers a non-secret editable credential draft and returns no connection deta
   const item = store.list()[0]!;
   expect((await api("vault/connection",{id:item.id, revision:item.updatedAt})).data).toEqual({ok:true,connection});
   expect((await api("vault")).data.requests).toEqual([]);
-  expect(await invoke(session,"vault_search",{})).toEqual([{id:item.id,alias:"Local",provider:"generic"}]);
+  expect(await invoke(session,"vault_search",{})).toEqual([]);
   expect(await invoke(session,"vault_request_status",{requestId})).toEqual({state:"saved"});
   await expect(invoke(session,"vault_request_access",{itemId:item.id,query:"test"})).rejects.toThrow();
 });
@@ -332,4 +335,85 @@ it("strictly rejects secret arguments, unexpected fields and malformed suggestio
   await expect(invoke(session,"vault_request_save",{alias:"Demo",provider:"generic",password:value})).rejects.toThrow();
   expect(launch).not.toHaveBeenCalled();
   expect(session.pending()).toEqual([]);
+});
+
+it("discloses a one-time reference only after a local decision and binds it to one follow-up", async () => {
+  const send = vi.fn(async () => Response.json({ web: { results: [] } }));
+  const a = new VaultRequests(store, async () => {}, send);
+  const b = new VaultRequests(store, async () => {}, send);
+  const key = store.create("Search", "brave-search", value);
+  const request = await invoke(a, "vault_request_share", { alias: "Search" });
+  expect(Object.keys(request).sort()).toEqual(["expiresAt", "requestId", "state"]);
+  const decision = { requestId: request.requestId, id: key.id, revision: key.updatedAt, duration: "once" };
+  expect(() => b.share(decision)).toThrow("invalid-request");
+  a.share(decision);
+  expect(() => a.share(decision)).toThrow("invalid-request");
+  const result = await invoke(a, "vault_request_status", request);
+  expect(result).toEqual({ state: "shared", duration: "once", itemId: request.requestId, alias: key.alias, provider: key.provider });
+  expect(await invoke(a, "vault_request_status", request)).toEqual({ state: "shared" });
+  expect(await invoke(a, "vault_search", {})).toEqual([]);
+  expect(store.list()[0]!.grants).toEqual([]);
+  const use = { itemId: result.itemId, query: "example" };
+  await expect(invoke(b, "vault_request_access", use)).rejects.toThrow();
+  const access = await invoke(a, "vault_request_access", use);
+  await expect(invoke(a, "vault_request_access", use)).rejects.toThrow();
+  expect(a.pending()[0]?.available).toBe(true);
+  await expect(invoke(a, "vault_run_action", access)).rejects.toThrow();
+  a.decide(access.requestId, true);
+  expect(await invoke(a, "vault_run_action", access)).toEqual({ results: [] });
+  await expect(invoke(a, "vault_run_action", access)).rejects.toThrow();
+  expect(send).toHaveBeenCalledOnce();
+  expect(store.list()[0]!.grants).toEqual([]);
+});
+
+it("keeps private aliases indistinguishable and rejects agent-selected grants, mismatches, stale and expired decisions", async () => {
+  let time = 1000;
+  const a = new VaultRequests(store, async () => {}, undefined, () => time);
+  const item = store.create("Demo", "generic", value);
+  const other = store.create("Other", "generic", value);
+  const start = (alias: string) => invoke(a, "vault_request_share", { alias });
+  await expect(invoke(a, "vault_request_share", { alias: "Demo", duration: "session" })).rejects.toThrow();
+  const unknown = await start("Missing");
+  const known = await start("Demo");
+  expect({ ...unknown, requestId: null }).toEqual({ ...known, requestId: null });
+  const grant = { id: item.id, revision: item.updatedAt, requestId: known.requestId, duration: "session" };
+  expect(() => a.share({ ...grant, id: other.id, revision: other.updatedAt })).toThrow();
+  expect(() => a.share({ ...grant, duration: "always" })).toThrow();
+  store.rotate(item.id, value + "-changed");
+  expect(() => a.share(grant)).toThrow();
+  a.decide(known.requestId, false);
+  expect(await invoke(a, "vault_request_status", known)).toEqual({ state: "denied" });
+  const once = await start("Other");
+  a.share({ id: other.id, revision: other.updatedAt, requestId: once.requestId, duration: "once" });
+  time += 300001;
+  expect(await invoke(a, "vault_request_status", once)).toEqual({ state: "expired" });
+  expect(await invoke(a, "vault_search", {})).toEqual([]);
+});
+
+it("queues share requests while locked without revealing existence and clears session grants on automatic lock", async () => {
+  const verify = vi.fn(async () => "verified" as const);
+  const guarded = new VaultStore(root, { platform: "darwin", verify });
+  const item = store.create("Demo", "generic", value);
+  const agent = new VaultRequests(guarded, async () => {});
+  vi.useFakeTimers();
+  try {
+    const request = await invoke(agent, "vault_request_share", { alias: item.alias });
+    expect(verify).not.toHaveBeenCalled();
+    expect(await invoke(agent, "vault_request_status", request)).toEqual({ state: "pending" });
+    const choice = { id: item.id, revision: item.updatedAt, duration: "session", requestId: request.requestId };
+    expect(() => agent.share(choice)).toThrow("vault-locked");
+    await guarded.protection.unlock();
+    agent.share(choice);
+    expect(await invoke(agent, "vault_search", {})).toHaveLength(1);
+    expect(await invoke(agent, "vault_search", {})).toHaveLength(1);
+    vi.advanceTimersByTime(300001);
+    expect(store.list()[0]!.grants).toEqual([]);
+    await guarded.protection.unlock();
+    expect(await invoke(agent, "vault_search", {})).toEqual([]);
+    await expect(invoke(agent, "vault_request_status", request)).rejects.toThrow();
+  } finally {
+    agent.close();
+    guarded.protection.close();
+    vi.useRealTimers();
+  }
 });
