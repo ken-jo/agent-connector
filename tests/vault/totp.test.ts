@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { currentCode, normalizeSetup } from "../../src/vault/totp.js";
 import { VaultStore } from "../../src/vault/store.js";
 import { startLocalHttp } from "../../src/local/http.js";
+import { openSession } from "../local/launch.js";
 import type { DeviceCheck } from "../../src/vault/device-auth.js";
 
 // The simulated macOS keychain below replaces execution. Simulate the matching
@@ -44,6 +45,7 @@ it.each(["123456", "not-base32!", uri + "&digits=5", uri + "&period=0", uri + "&
 
 let root: string;
 let store: VaultStore;
+let session: Awaited<ReturnType<typeof openSession>>;
 let server: Awaited<ReturnType<typeof startLocalHttp>>;
 const verify = vi.fn<DeviceCheck>();
 const lookup = vi.fn();
@@ -63,6 +65,7 @@ beforeEach(async () => {
     return { status: 0, stderr: "", stdout: "" };
   } });
   server = await startLocalHttp({ mode: "vault-mcp", store, open: async () => {} });
+  session = await openSession(server.url);
   await store.protection.unlock();
 });
 afterEach(() => {
@@ -71,9 +74,9 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 async function post(verb: string, body: object) {
-  const { origin, hash } = new URL(server.url);
+  const { origin, token } = session;
   const res = await fetch(origin + "/api/vault/" + verb, { method: "POST",
-    headers: { "Content-Type": "application/json", Origin: origin, "X-AC-Local": new URLSearchParams(hash.slice(1)).get("launch")! },
+    headers: { "Content-Type": "application/json", Origin: origin, "X-AC-Local": token! },
     body: JSON.stringify(body) });
   expect(res.headers.get("cache-control")).toBe("no-store");
   const text = await res.text();

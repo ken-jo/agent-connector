@@ -43,6 +43,12 @@ async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
     if (origin !== base) return route.abort();
     const file = assets.get(pathname);
     if (file) return route.fulfill({ path: fileURLToPath(new URL("../../src/" + file, import.meta.url)) });
+    if (pathname === "/api/launch") {
+      assert.equal(new URL(page.url()).hash.includes("launch"), false);
+      assert.deepEqual(request.postDataJSON(), { code: "fixture" });
+      return route.fulfill({ json: { token: "session" } });
+    }
+    if (pathname.startsWith("/api/vault")) assert.equal(request.headers()["x-ac-local"], "session");
     if (pathname === "/api/vault") {
       if (api.offline) return route.fulfill({ status: 403, json: { error: "invalid-session" } });
       return route.fulfill({ json: protection.locked ? { manager: false, protection } : vault });

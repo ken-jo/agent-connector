@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startLocal } from "../../src/local/server.js";
+import { LaunchCodes } from "../../src/local/launch.js";
+import { openSession } from "./launch.js";
 import { VaultStore } from "../../src/vault/store.js";
 import { VaultRequests } from "../../src/vault/requests.js";
 
@@ -29,12 +31,11 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function client(url: string) {
-  const { origin, hash } = new URL(url);
-  const token = new URLSearchParams(hash.slice(1)).get("launch")!;
+async function client(url: string) {
+  const { origin, token } = await openSession(url);
   return async (path: string, body?: unknown) => {
     const response = await fetch(origin + "/api/" + path, {
-      method: body ? "POST" : "GET", headers: { "X-AC-Local": token, Origin: origin, "Content-Type": "application/json" },
+      method: body ? "POST" : "GET", headers: { "X-AC-Local": token!, Origin: origin, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await response.text();
@@ -50,7 +51,7 @@ function invoke(requests: VaultRequests, name: string, args: Record<string, unkn
 it("serves only the chosen local UI, requires the launch capability and never returns input", async () => {
   app = await startLocal({ mode: "vault", store });
   const { origin } = new URL(app.url);
-  const api = client(app.url);
+  const api = await client(app.url);
   expect((await fetch(origin + "/")).status).toBe(404);
   expect((await fetch(origin + "/vault")).status).toBe(200);
   expect((await fetch(origin + "/api/vault")).status).toBe(403);
@@ -65,13 +66,54 @@ it("serves only the chosen local UI, requires the launch capability and never re
   expect((await api("vault")).data.items).toEqual([]);
 });
 
+it("accepts a launch link once and never as a session token", async () => {
+  app = await startLocal({ mode: "vault", store });
+  const { origin, hash } = new URL(app.url);
+  const code = new URLSearchParams(hash.slice(1)).get("launch")!;
+  const read = (token: string) => fetch(origin + "/api/vault", { headers: { "X-AC-Local": token } });
+  expect((await read(code)).status).toBe(403);
+  const { token } = await openSession(app.url);
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  expect(token).not.toBe(code);
+  expect((await read(token!)).status).toBe(200);
+  expect(await openSession(app.url)).toMatchObject({ status: 403, error: "launch-reused" });
+  expect((await read(token!)).status).toBe(403);
+  expect(await openSession(origin + "/vault#launch=unknown")).toMatchObject({ status: 403, error: "invalid-launch" });
+});
+
+it("withdraws approvals when a second reader redeems the same link", async () => {
+  const open = vi.fn(async (_url: string) => {});
+  app = await startLocal({ mode: "vault-mcp", store, open });
+  store.create("Search", "brave-search", value);
+  const { requestId } = await invoke(app.requests!, "vault_request_share", { alias: "Search" });
+  const link = open.mock.calls[0]![0];
+  const api = await client(link);
+  const [req] = (await api("vault")).data.requests;
+  expect((await api("vault/share", { requestId, id: req.itemId, revision: req.updatedAt, duration: "session" })).status).toBe(200);
+  expect(await invoke(app.requests!, "vault_search", {})).toHaveLength(1);
+  expect((await openSession(link)).error).toBe("launch-reused");
+  expect(await invoke(app.requests!, "vault_search", {})).toEqual([]);
+  await expect(invoke(app.requests!, "vault_request_status", { requestId })).rejects.toThrow("invalid-request");
+  // A new request opens a new link and starts over.
+  await invoke(app.requests!, "vault_request_share", { alias: "Search" });
+  expect((await (await client(open.mock.calls[1]![0]))("vault")).data.requests).toHaveLength(1);
+});
+
+it("expires an unused launch link", () => {
+  let now = 0;
+  const codes = new LaunchCodes(1000, () => now);
+  const code = codes.issue();
+  now = 1000;
+  expect(codes.redeem(code)).toEqual({ error: "invalid-launch" });
+});
+
 it("applies a user-chosen project and exclusions without executing connector code", async () => {
   const project = join(root, "repo");
   mkdirSync(join(project, ".cursor"), { recursive: true });
   writeFileSync(join(project, ".cursor/mcp.json"), JSON.stringify({mcpServers:{example:{command:"node",env:{TEST:value}}}}));
   writeFileSync(join(project, "agent-connector.config.js"), 'throw Error("must not load")');
   app = await startLocal({mode:"manager",store});
-  const api = client(app.url);
+  const api = await client(app.url);
   const { hosts } = (await api("settings")).data;
   const featured = hosts.filter((host: {featured: boolean}) => host.featured);
   expect(featured).toHaveLength(29);
@@ -92,7 +134,7 @@ it("keeps the browser save private until sharing, and exposes only status to MCP
   const r = app.requests!;
   const request = await invoke(r,"vault_request_save",{alias:"Search",provider:"brave-search"});
   expect(JSON.stringify(request)).not.toContain("launch");
-  const api = client(open.mock.calls[0]![0]);
+  const api = await client(open.mock.calls[0]![0]);
   const id = request.requestId;
   expect((await api("vault")).data.requests[0].id).toBe(id);
   expect((await api("vault/create",{requestId:id,alias:"My search",provider:"brave-search",value,share:false})).status).toBe(200);
@@ -238,7 +280,7 @@ it("accepts a single reviewed registration edit from the manager only", async ()
   const contents = '[mcp_servers.demo]\ncommand = "node"\n# preserve\n[mcp_servers.demo.env]\nEXAMPLE = "' + value + '"\n';
   writeFileSync(path, contents);
   app = await startLocal({ mode: "manager", store });
-  const api = client(app.url);
+  const api = await client(app.url);
   const edit = async () => (await api("inventory")).data.servers.find((s: {host:string}) => s.host === "codex").edit;
   const first = await edit();
   expect(first.enabled).toBe(true);
@@ -253,7 +295,7 @@ it("accepts a single reviewed registration edit from the manager only", async ()
   expect((await api("server-toggle", stale)).status).toBe(400);
   app.close();
   app = await startLocal({mode:"vault",store});
-  expect((await client(app.url)("server-toggle", stale)).status).toBe(404);
+  expect((await (await client(app.url))("server-toggle", stale)).status).toBe(404);
 });
 
 it.each(["vault", "manager", "vault-mcp"] as const)("protects the local %s API and keeps verification user-driven", async mode => {
@@ -261,7 +303,7 @@ it.each(["vault", "manager", "vault-mcp"] as const)("protects the local %s API a
   const guarded = new VaultStore(root, { platform: "darwin", verify });
   store.create("Hidden metadata", "generic", value);
   app = await startLocal({ mode, store: guarded, open: async () => {} });
-  const api = client(app.url);
+  const api = await client(app.url);
   const locked = (await api("vault")).data;
   expect(Object.keys(locked).sort()).toEqual(["manager", "protection"]);
   expect(locked.protection.locked).toBe(true);
@@ -310,7 +352,7 @@ it("offers a non-secret editable credential draft and returns no connection deta
   const prefill = { kind:"ssh-login", host:"dev.example.test", port:22, username:"dev", tags:["cloud"], scopes:["read"], expiresOn:"2099-11-10" };
   const request = await invoke(session,"vault_request_save",{alias:"Dev",provider:"generic",prefill});
   expect(Object.keys(request).sort()).toEqual(["expiresAt","requestId","state"]);
-  const api = client(open.mock.calls[0]![0]);
+  const api = await client(open.mock.calls[0]![0]);
   const requestId = request.requestId;
   expect((await api("vault")).data.requests[0].prefill).toEqual(prefill);
   const connection = { host:prefill.host, port:2222, username:"corrected" };
@@ -425,7 +467,7 @@ it("binds a reviewed database operation to its stored target without disclosing 
   }, { kind: "database", tags: [], scopes: [] });
   app = await startLocal({ mode: "vault-mcp", store, open: async () => {} });
   const agent = app.requests!;
-  const api = client(app.url);
+  const api = await client(app.url);
   store.grant(item.id, agent.caller);
   const execute = vi.spyOn(store, "executeRemote").mockResolvedValue({ count: 4 });
   const args = { itemId: item.id, action: "db-nulls", table: "invoices", column: "due" };

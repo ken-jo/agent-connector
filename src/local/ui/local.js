@@ -1,17 +1,26 @@
-// Launch material stays in this tab and is removed from the address bar before mounting.
+// The link holds a single-use code. Remove it from the address bar, then trade
+// it for a session token that stays in this tab.
 (() => {
+  let ready = Promise.resolve();
   const params = new URLSearchParams(location.hash.slice(1));
   if (params.has("launch")) {
-    const token = params.get("launch");
+    const code = params.get("launch");
     const page = params.get("page");
     history.replaceState(null, "", location.pathname + (page === "approvals" ? "#approvals" : ""));
-    sessionStorage.setItem("ac-local", token);
+    sessionStorage.removeItem("ac-local");
+    ready = fetch("/api/launch", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
+      redirect: "error", credentials: "omit", cache: "no-store",
+    }).then(async response => {
+      if (response.ok) sessionStorage.setItem("ac-local", (await response.json()).token);
+    }).catch(() => { /* The next request reports an invalid session. */ });
   }
-  window.localFetch = (path, init = {}) => {
+  window.localFetch = async (path, init = {}) => {
     const dest = new URL(path, location.origin);
     if (dest.origin !== location.origin || !dest.pathname.startsWith("/api/")) {
       throw new Error("Only local requests are supported.");
     }
+    await ready;
     const headers = new Headers(init.headers);
     headers.set("X-AC-Local", sessionStorage.getItem("ac-local") || "");
     if (init.body) headers.set("Content-Type", "application/json");

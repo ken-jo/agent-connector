@@ -7,7 +7,7 @@ Store API keys, tokens, SSH logins, web accounts and database credentials. Gener
 From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.6.tgz`. The same archive works across platforms.
 
 1. Run `agent-vault doctor` to check the native store and device verification without requesting authentication.
-2. Run `agent-vault` to open the local UI. Keep its private link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
+2. Run `agent-vault` to open the local UI. Its private link works once, for five minutes. If a second page opens the same link, Vault ends that session and withdraws pending requests and approvals. Run the command again for a new link. Keep the link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
 3. Run `agent-vault config` to print a local registration using absolute paths for hosts with an `mcpServers` object. For other hosts, configure the stdio command `agent-vault-mcp` or `agent-vault mcp`. Register one server per host. Restart the host after updating.
 4. Ask the agent to open Vault. Share an alias in that session's window. Approve each supported action separately, after reviewing the destination and exact request. Close the host to end its session.
 

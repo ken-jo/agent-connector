@@ -79,10 +79,13 @@ try {
   const local = await startLocalHttp({ mode: "vault-mcp", store: authStore, open: async () => {} });
   const auth = local.requests;
   const { origin, hash } = new URL(local.url);
+  const { token } = await (await fetch(origin + "/api/launch", { method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ code: new URLSearchParams(hash.slice(1)).get("launch") }) })).json();
   const post = async (verb, body) => {
     const response = await fetch(origin + "/api/vault/" + verb, {
       method: "POST", headers: { Origin: origin, "Content-Type": "application/json",
-        "X-AC-Local": new URLSearchParams(hash.slice(1)).get("launch") },
+        "X-AC-Local": token },
       body: JSON.stringify(body),
     });
     assert.equal(response.status, 200, verb);

@@ -1,7 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dataRoot } from "../core/paths.js";
+import { LaunchCodes } from "./launch.js";
 import { VaultStore, VaultError } from "../vault/store.js";
 import { validInterval } from "../vault/protection.js";
 import { editVault, VaultRequests } from "../vault/requests.js";
@@ -51,10 +51,10 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
   const manager = !!extension;
   const assets = { ...vaultAssets, ...extension?.assets };
   const store = options.store ?? new VaultStore(dataRoot());
-  const token = randomBytes(32).toString("hex");
+  const launches = new LaunchCodes();
   let origin: string;
   const launchUrl = (page: "approvals" | "keys" | "manager") =>
-    origin + (page === "manager" ? "/" : "/vault") + "#launch=" + token + "&page=" + page;
+    origin + (page === "manager" ? "/" : "/vault") + "#launch=" + launches.issue() + "&page=" + page;
   const requests = options.mode === "vault-mcp" ? new VaultRequests(store, async page => {
     if (!options.open) throw new VaultError("ui-unavailable");
     await options.open(launchUrl(page));
@@ -81,7 +81,13 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
       return;
     }
     if (!path.startsWith("/api/")) return json(res, { error: "not-found" }, 404);
-    if (req.headers["x-ac-local"] !== token) return json(res, { error: "invalid-session" }, 403);
+    if (path === "/api/launch" && req.method === "POST") {
+      const result = launches.redeem((await readBody(req)).code);
+      // Withdraw approvals too. The other reader may already have used them.
+      if ("error" in result && result.error === "launch-reused") store.protection.invalidate();
+      return json(res, result, "error" in result ? 403 : 200);
+    }
+    if (!launches.valid(req.headers["x-ac-local"])) return json(res, { error: "invalid-session" }, 403);
     if (path === "/api/vault" && req.method === "GET") {
       const protection = store.protection.status();
       if (protection.locked) return json(res, { manager, protection });

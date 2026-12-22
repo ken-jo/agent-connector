@@ -50,7 +50,7 @@ const errors = new Map(Object.entries({
   "busy": "Another change is in progress. Please try again.",
   "store-failed": "The system key store could not complete the change. Refresh to check its status.",
   "invalid-caller": "Open Agent Vault from the requesting MCP session.",
-  "invalid-session": "Reopen Agent Vault from the local launcher.",
+  "invalid-session": "This private link expired or was opened more than once. Reopen Vault from the app or your agent. If you opened it only once, another program on this computer may have read the link.",
 }));
 
 let state;
