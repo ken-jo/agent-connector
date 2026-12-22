@@ -138,9 +138,9 @@ async function checkUI() {
         assert((await response.text()).length > 0, path);
       }
       assert.equal((await request("/api/vault")).status, 403);
-      const redeem = () => request("/api/launch", { method: "POST",
-        headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: launch }) });
-      const { token } = await (await redeem()).json();
+      const redeem = page => request("/api/launch", { method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: launch, page: page.repeat(64) }) });
+      const { token } = await (await redeem("a")).json();
       const headers = { "X-AC-Local": token, Origin: origin, "Content-Type": "application/json" };
       assert.equal((await request("/api/inventory", { headers })).status, 404);
       const state = await (await request("/api/vault", { headers })).json();
@@ -154,7 +154,7 @@ async function checkUI() {
       } else {
         assert.equal(state.items[0].alias, "fixture");
       }
-      assert.equal((await redeem()).status, 403, "A launch link must work once");
+      assert.equal((await redeem("b")).status, 403, "A launch link must work once");
       assert.equal((await request("/api/vault", { headers })).status, 403);
       return;
     }

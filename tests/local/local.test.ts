@@ -99,12 +99,26 @@ it("withdraws approvals when a second reader redeems the same link", async () =>
   expect((await (await client(open.mock.calls[1]![0]))("vault")).data.requests).toHaveLength(1);
 });
 
-it("expires an unused launch link", () => {
-  let now = 0;
-  const codes = new LaunchCodes(1000, () => now);
+it("expires an unused launch link on either clock, but never forgets a used one", () => {
+  const page = "a".repeat(64);
+  let wall = 0, monotonic = 0;
+  const codes = new LaunchCodes(1000, () => wall, () => monotonic);
+  const slept = codes.issue();
+  wall = 1000;
+  expect(codes.redeem(slept, page)).toEqual({ error: "invalid-launch" });
+  const clockChanged = codes.issue();
+  monotonic = 1000;
+  expect(codes.redeem(clockChanged, page)).toEqual({ error: "invalid-launch" });
+
   const code = codes.issue();
-  now = 1000;
-  expect(codes.redeem(code)).toEqual({ error: "invalid-launch" });
+  const { token } = codes.redeem(code, page) as { token: string };
+  wall = monotonic = 1_000_000;
+  codes.issue();
+  expect(codes.redeem(code, page)).toEqual({ token });
+  expect(codes.refusal(token)).toBeUndefined();
+  expect(codes.redeem(code, "b".repeat(64))).toEqual({ error: "launch-reused" });
+  expect(codes.refusal(token)).toBe("launch-reused");
+  expect(codes.redeem(code, page)).toEqual({ error: "launch-reused" });
 });
 
 it("applies a user-chosen project and exclusions without executing connector code", async () => {

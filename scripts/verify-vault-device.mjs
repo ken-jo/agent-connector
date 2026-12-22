@@ -32,7 +32,7 @@ async function session(fn) {
       const { origin, hash } = new URL(line);
       const { token } = await (await fetch(origin + "/api/launch", { method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json" },
-        body: JSON.stringify({ code: new URLSearchParams(hash.slice(1)).get("launch") }) })).json();
+        body: JSON.stringify({ code: new URLSearchParams(hash.slice(1)).get("launch"), page: "0".repeat(64) }) })).json();
       const headers = { Origin: origin, "X-AC-Local": token,
         "Content-Type": "application/json" };
       const api = async (unlock = false) => {

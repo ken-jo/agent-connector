@@ -36,7 +36,7 @@ async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
     provider: "brave-search", updatedAt: new Date(start).toISOString() };
   const vault = { protection, manager: false, caller, status: { backend: "keychain", available: true },
     items: [item], activity: [], requests: [] };
-  const api = { vault, start, page, protection, requests: [], failure: null };
+  const api = { vault, start, page, protection, requests: [], launches: [], failure: null };
   await page.route("**/*", async route => {
     const request = route.request();
     const { origin, pathname } = new URL(request.url());
@@ -45,7 +45,11 @@ async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
     if (file) return route.fulfill({ path: fileURLToPath(new URL("../../src/" + file, import.meta.url)) });
     if (pathname === "/api/launch") {
       assert.equal(new URL(page.url()).hash.includes("launch"), false);
-      assert.deepEqual(request.postDataJSON(), { code: "fixture" });
+      const { code, page: nonce } = request.postDataJSON();
+      assert.equal(code, "fixture");
+      assert.match(nonce, /^[0-9a-f]{64}$/);
+      api.launches.push(nonce);
+      if (api.launch) return api.launch(route);
       return route.fulfill({ json: { token: "session" } });
     }
     if (pathname.startsWith("/api/vault")) assert.equal(request.headers()["x-ac-local"], "session");
@@ -78,6 +82,26 @@ async function assertClean(page) {
   assert.equal(await page.locator("#search").inputValue(), "");
   assert.doesNotMatch(await page.locator("body").textContent(), /Research key|session-example|fixture query/);
 }
+
+test("a reload during launch repeats the same request", async t => {
+  const api = await fixture(t);
+  api.launch = route => { api.launch = null; return route.abort(); };
+  await api.open();
+  await api.page.reload();
+  await api.page.locator("#workspace").waitFor();
+  assert(api.launches.length >= 2);
+  assert.equal(new Set(api.launches).size, 1);
+});
+
+test("only a reused link warns that another program may have read it", async t => {
+  for (const [error, warned] of [["launch-reused", true], ["invalid-launch", false]]) {
+    const api = await fixture(t);
+    api.launch = route => route.fulfill({ status: 403, json: { error } });
+    await api.open();
+    await api.page.locator("#unavailable").waitFor();
+    assert.equal(/another program/.test(await api.page.locator("#offline-help").textContent()), warned, error);
+  }
+});
 
 test("standalone Vault unlock requires a click, survives cancellation and locks on interval change", async t => {
   const api = await fixture(t);

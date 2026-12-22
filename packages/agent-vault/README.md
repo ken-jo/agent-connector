@@ -7,7 +7,7 @@ Store API keys, tokens, SSH logins, web accounts and database credentials. Gener
 From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.6.tgz`. The same archive works across platforms.
 
 1. Run `agent-vault doctor` to check the native store and device verification without requesting authentication.
-2. Run `agent-vault` to open the local UI. Its private link works once, for five minutes. If a second page opens the same link, Vault ends that session and withdraws pending requests and approvals. Run the command again for a new link. Keep the link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
+2. Run `agent-vault` to open the local UI. Its private link works once, for five minutes. Reloading the page is fine. If the same link is opened in a second page, at any time, Vault ends that session and withdraws pending requests and approvals. Run the command again for a new link. Keep the link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
 3. Run `agent-vault config` to print a local registration using absolute paths for hosts with an `mcpServers` object. For other hosts, configure the stdio command `agent-vault-mcp` or `agent-vault mcp`. Register one server per host. Restart the host after updating.
 4. Ask the agent to open Vault. Share an alias in that session's window. Approve each supported action separately, after reviewing the destination and exact request. Close the host to end its session.
 
@@ -25,7 +25,15 @@ codex plugin marketplace add "$VAULT"
 codex plugin add agent-vault@ken-jo
 ```
 
-Node.js 22 or newer must be on the host's `PATH`. Restart the host afterwards. If the host already has an Agent Vault server, including one added by Agent Connector, remove that registration first so the tools are not listed twice. Every installation uses the same local data and OS keystore. Removing the plugin leaves saved entries in place.
+Node.js 22 or newer must be on the host's `PATH`. Restart the host afterwards. If the host already has an Agent Vault server, including one added by Agent Connector, remove that registration first so the tools are not listed twice. On macOS and Windows, every installation uses the same local data and OS keystore unless you set `AGENT_CONNECTOR_DATA_DIR`. Removing the plugin leaves saved entries in place.
+
+Codex does not pass desktop, keystore session or `AGENT_CONNECTOR_DATA_DIR` variables to plugin servers. On Linux, approval windows cannot open from the Codex plugin. If you use Linux, or set `AGENT_CONNECTOR_DATA_DIR` on any system, register the server in `~/.codex/config.toml` instead of installing the plugin.
+
+```toml
+[mcp_servers.agent-vault]
+command = "agent-vault-mcp"
+env_vars = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "AGENT_CONNECTOR_DATA_DIR"]
+```
 
 ### Mac setup
 

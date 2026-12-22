@@ -110,7 +110,10 @@ async function api(path, data) {
   } : {});
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    if (error.error === "invalid-session") throw new Error("Reopen Harness Manager from the local launcher.");
+    if (error.error === "launch-reused") {
+      throw new Error("This private link was opened more than once, so its session has ended. Reopen Harness Manager. If you opened it only once, another program on this computer may have read the link.");
+    }
+    if (error.error === "invalid-session" || error.error === "invalid-launch") throw new Error("Reopen Harness Manager from the local launcher.");
     throw new Error(error.error || "Reopen Harness Manager from the local CLI.");
   }
   return response.json();

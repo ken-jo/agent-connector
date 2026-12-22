@@ -43,9 +43,10 @@ Leave the process running while you use its browser tab. Press Ctrl+C in the
 terminal to stop it. A new launch creates a new local session. For a standalone
 Vault, run `node dist/cli.js vault` instead. Both commands accept `--no-open`
 to print a private link for a browser on the same computer. The link works once,
-for five minutes. If a second page opens it, that session ends and pending Vault
-requests and approvals are withdrawn. Run the command again for a new link. Keep
-the link out of chat, screenshots and shared logs.
+within five minutes. You can reload the page. If a second page opens the link,
+that session ends and pending Vault requests and approvals are withdrawn. Run
+the command again for a new link. Keep the link out of chat, screenshots and
+shared logs.
 
 ## Navigate the local apps
 

@@ -82,12 +82,14 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
     }
     if (!path.startsWith("/api/")) return json(res, { error: "not-found" }, 404);
     if (path === "/api/launch" && req.method === "POST") {
-      const result = launches.redeem((await readBody(req)).code);
+      const { code, page } = await readBody(req);
+      const result = launches.redeem(code, page);
       // Withdraw approvals too. The other reader may already have used them.
       if ("error" in result && result.error === "launch-reused") store.protection.invalidate();
       return json(res, result, "error" in result ? 403 : 200);
     }
-    if (!launches.valid(req.headers["x-ac-local"])) return json(res, { error: "invalid-session" }, 403);
+    const refusal = launches.refusal(req.headers["x-ac-local"]);
+    if (refusal) return json(res, { error: refusal }, 403);
     if (path === "/api/vault" && req.method === "GET") {
       const protection = store.protection.status();
       if (protection.locked) return json(res, { manager, protection });
