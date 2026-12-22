@@ -12,7 +12,7 @@ const search = $("search");
 let visibility = "all";
 const sort = $("sort");
 const views = {
-  keys: ["API keys", "Store keys on this computer and choose which sessions can find their aliases."],
+  keys: ["Credentials", "Store credentials on this computer and choose which sessions can find their aliases."],
   authenticator: ["Authenticator", "Generate verification codes on this device. Share only an alias with an agent."],
   approvals: ["Approvals", "Review requests to save a key or allow a single action."],
   activity: ["Activity", "Review local key changes, sharing decisions and action results."],
@@ -31,6 +31,7 @@ const errors = new Map(Object.entries({
   "build-failed": "The local Mac authentication app could not be built or verified. Run Vault doctor to check the setup.",
   "verification-unavailable": "Device verification did not finish. Check your sign-in settings and try again.",
   "vault-locked": "Unlock Vault and try again.",
+  "invalid-credential": "Check the connection fields and credential format. Use a bare host or a sign-in URL without embedded credentials, query or fragment.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
   "invalid-input": "Check the alias and service, then try again.",
   "access-changed": "Access has changed. Start a new request.",
@@ -129,16 +130,16 @@ function renderKeys() {
   });
   const soon = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const due = filtered.filter(item => item.details?.expiresOn && item.details.expiresOn <= soon).length;
-  $("results").textContent = filtered.length + " of " + items.length + (auth ? " accounts" : " keys") +
+  $("results").textContent = filtered.length + " of " + items.length + (auth ? " accounts" : " credentials") +
     (due ? " · " + due + " expired or due within 7 days" : "");
   if (!items.length) {
     if (auth) return [empty("authenticator", "Add your first account", "Choose Add account to import a QR image or enter a setup key. Your device verifies you before showing a code.")];
-    return [empty("keys", "Keep your first key here",
-      "Use Add key to enter an API key in this window. Only aliases you choose to share appear in agent searches.")];
+    return [empty("keys", "Keep your first credential here",
+      "Use Add credential for an API key, SSH login, account or database. Only aliases you choose to share appear in agent searches.")];
   }
   if (!filtered.length) {
     if (auth) return [empty("authenticator", "No matching accounts", "Try another alias or visibility filter.")];
-    return [empty("keys", "No matching keys", "Try another alias, service or visibility filter.")];
+    return [empty("keys", "No matching credentials", "Try another alias, service or visibility filter.")];
   }
   return filtered.map(item => {
     const count = item.grants.length;
@@ -201,12 +202,12 @@ function tick() {
 function renderRequests() {
   if (!state.requests.length) {
     return [empty("approvals", "No requests waiting",
-      state.caller ? "Requests from this MCP session appear here." : "This window manages keys and activity. Each agent session has its own inbox.")];
+      state.caller ? "Requests from this MCP session appear here." : "This window manages credentials and activity. Each agent session has its own inbox.")];
   }
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (save ? "Add key" : req.kind === "authentication" ? "Show verification code" : req.operation?.label || "Web search") + " · " + req.alias),
+      group("", node("h3", (save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : req.operation?.label || "Web search") + " · " + req.alias),
         node("small", services[req.provider] + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
@@ -214,11 +215,11 @@ function renderRequests() {
 function renderActivity() {
   $("results").textContent = "";
   if (!state.activity.length) {
-    return [empty("activity", "No activity yet", "Key changes, approvals and usage will appear here.")];
+    return [empty("activity", "No activity yet", "Credential changes, approvals and usage will appear here.")];
   }
   const aliases = new Map(state.items.map(item => [item.id, item.alias]));
   const labels = {
-    "code-shown": "Verification code shown", updated: "Details changed", created: "Key added", rotated: "Key replaced", deleted: "Key deleted",
+    "code-shown": "Verification code shown", updated: "Details changed", created: "Credential added", rotated: "Credential replaced", deleted: "Credential deleted",
     granted: "Alias shared", revoked: "Alias hidden", approved: "Approved once",
     denied: "Request denied", expired: "Request expired", success: "Action completed", failed: "Action failed",
   };
@@ -227,7 +228,7 @@ function renderActivity() {
   for (const entry of state.activity) {
     if (activityItem && activityItem.id !== entry.id) continue;
     const label = labels[entry.action] || entry.action;
-    const alias = aliases.get(entry.id) || (entry.id ? "Removed key" : "Request");
+    const alias = aliases.get(entry.id) || (entry.id ? "Removed credential" : "Request");
     if (![label, alias, entry.caller].some(v => v.toLowerCase().includes(term))) continue;
     rows.push(group("item activity",
       group("identity", node("h3", label), node("small", alias)),
@@ -237,7 +238,7 @@ function renderActivity() {
   return rows.length ? rows : [empty("activity", "No matching events", "Try another search.")];
 }
 const visibilityButtons = new Map();
-for (const [id, text] of [["all", "All keys"], ["private", "Private"], ["shared", "Discoverable"]]) {
+for (const [id, text] of [["all", "All credentials"], ["private", "Private"], ["shared", "Discoverable"]]) {
   const control = button("", () => {
     visibility = id;
     search.value = "";
@@ -267,7 +268,7 @@ function render() {
   $("summary").hidden = (!auth && name !== "keys") || !visibleItems.length;
   const shared = visibleItems.filter(item => item.grants.length).length;
   const counts = { all: visibleItems.length, private: visibleItems.length - shared, shared };
-  visibilityButtons.get("all").firstChild.textContent = auth ? "All accounts" : "All keys";
+  visibilityButtons.get("all").firstChild.textContent = auth ? "All accounts" : "All credentials";
   for (const [id, control] of visibilityButtons) {
     control.setAttribute("aria-pressed", String(visibility === id));
     control.lastChild.textContent = counts[id];
@@ -277,7 +278,7 @@ function render() {
   context.replaceChildren();
   if (state.caller) {
     context.append(node("strong", "MCP session"), node("code", state.caller));
-    if (name === "keys") context.append(node("span", "Already saved a key in another host? Share its alias here without entering it again."));
+    if (name === "keys") context.append(node("span", "Already saved a credential in another host? Share its alias here without entering it again."));
     if (name !== "approvals" && state.requests.length) {
       const review = node("a", "Review requests (" + state.requests.length + ") →");
       review.href = "#approvals";
@@ -447,7 +448,7 @@ async function refresh() {
     }
     $("problem").hidden = state.status.available && !lockError;
     $("problem").textContent = lockError || (state.status.available ? ""
-      : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a key.");
+      : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a credential.");
     $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
     if (changed) render();
     if (returning) $("main").focus();
@@ -515,111 +516,204 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   const focus = fields.querySelector("input:not(:disabled)") || $("cancel");
   focus.focus();
 }
-const kinds = { "api-key": "API key", pat: "Personal access token", token: "Access token" };
-function keyDetails(item, expanded = false) {
-  const data = item?.details;
+const kinds = {
+  "api-key": "API key", pat: "Personal access token", token: "Access token",
+  "ssh-login": "SSH login", "ssh-key": "SSH private key", account: "Account login", database: "Database",
+};
+const simpleKinds = ["api-key", "pat", "token"];
+const loginKind = kind => !!kind && !simpleKinds.includes(kind);
+const dbPorts = { postgresql: 5432, mysql: 3306, mariadb: 3306, sqlserver: 1433, mongodb: 27017, redis: 6379, oracle: 1521, other: "" };
+function labeled(text, field, hint) {
+  const label = node("label", text);
+  field.setAttribute("aria-label", text);
+  label.append(field);
+  if (hint) label.append(node("small", hint));
+  return label;
+}
+function entry(type, value, max = 128) {
+  const el = node("input");
+  el.type = type;
+  el.value = value ?? "";
+  el.autocomplete = type === "password" ? "new-password" : "off";
+  el.spellcheck = false;
+  el.maxLength = max;
+  return el;
+}
+function keyDetails(data, expanded = false) {
   const section = node("details", null, "key-details");
-  section.open = expanded || !!data?.expiresOn;
-  section.append(node("summary", "Key details · optional"),
-    node("small", "Local labels only. Never paste secrets here. Scopes describe the provider’s permissions and do not grant access."));
-  function input(label, field, value) {
-    const wrap = node("label", label);
-    field.value = value || "";
-    field.autocomplete = "off";
-    wrap.append(field);
-    section.append(wrap);
-    return field;
-  }
-  const select = node("select");
-  for (const [id, name] of Object.entries(kinds)) select.add(new Option(name, id));
-  const kind = input("Key type", select, data?.kind || "api-key");
-  const expires = input("Block use from (UTC)", node("input"), data?.expiresOn);
-  expires.type = "date";
-  const tags = input("Tags", node("input"), data?.tags.join(", "));
+  section.open = expanded || !!(data?.expiresOn || data?.tags?.length || data?.scopes?.length);
+  const expires = entry("date", data?.expiresOn);
+  const tags = entry("text", data?.tags?.join(", "), 600);
+  const scopes = entry("text", data?.scopes?.join(", "), 600);
   tags.placeholder = "work, production";
-  const scopes = input("Permission scopes", node("input"), data?.scopes.join(", "));
   scopes.placeholder = "read:docs, write:issues";
-  section.append(node("small", "Separate tags and scopes with commas. Up to 12 each, 48 characters per label."));
+  section.append(node("summary", "Details · optional"),
+    node("small", "Local labels only. Never enter secrets. Scopes describe permissions and do not grant access."),
+    labeled("Block use from (UTC)", expires), labeled("Tags", tags), labeled("Permission scopes", scopes),
+    node("small", "Separate tags and scopes with commas. Up to 12 per field."));
   const values = field => [...new Set(field.value.split(",").map(v => v.trim()).filter(Boolean))];
-  return { section, read: () => ({ kind: kind.value, expiresOn: expires.value || undefined,
-    tags: values(tags), scopes: values(scopes) }) };
+  return { section, read: kind => ({ kind, expiresOn: expires.value || undefined, tags: values(tags), scopes: values(scopes) }) };
 }
 function editDetails(item) {
-  const details = keyDetails(item, true);
-  openDialog("Edit key details", "Save details", () =>
-    change("details", { id: item.id, revision: item.updatedAt, details: details.read() }, "Key details updated."),
-    [pairs({ Alias: item.alias, Service: services[item.provider] }), details.section,
-      node("small", "Pending approvals for this key will need to be requested again.")]);
+  const details = keyDetails(item.details, true);
+  const kind = item.details?.kind || "api-key";
+  const select = node("select");
+  for (const id of simpleKinds) select.add(new Option(kinds[id], id));
+  select.value = kind;
+  const controls = loginKind(kind) ? [] : [labeled("Credential type", select)];
+  openDialog("Edit details", "Save details", () =>
+    change("details", { id: item.id, revision: item.updatedAt, details: details.read(loginKind(kind) ? kind : select.value) }, "Details updated."),
+    [pairs({ Alias: item.alias, Service: services[item.provider] }), ...controls, details.section]);
 }
-function keyDialog(item, request) {
+
+function credentialFields(kind, draft) {
+  const box = group("credential-fields");
+  const connections = {};
+  const add = (key, label, type = "text", max = 128) => {
+    const el = entry(type, draft[key], max);
+    connections[key] = el;
+    el.required = true;
+    box.append(labeled(label, el));
+    return el;
+  };
+  if (kind === "account") {
+    add("url", "Sign-in URL", "url", 512).placeholder = "https://example.com";
+  } else if (loginKind(kind)) {
+    const engine = node("select");
+    if (kind === "database") {
+      for (const [id, name] of Object.entries({ postgresql: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlserver: "SQL Server",
+        mongodb: "MongoDB", redis: "Redis", oracle: "Oracle", other: "Other" })) engine.add(new Option(name, id));
+      engine.value = draft.engine || "postgresql";
+      connections.engine = engine;
+      box.append(labeled("Database type", engine));
+    }
+    const host = add("host", "Host", "text", 253);
+    host.placeholder = "server.example.com";
+    const port = add("port", "Port", "number");
+    port.min = 1;
+    port.max = 65535;
+    port.value = draft.port ?? (kind === "database" ? dbPorts[engine.value] : 22);
+    engine.onchange = () => { port.value = dbPorts[engine.value]; };
+    box.append(group("host-port", host.parentElement, port.parentElement));
+    if (kind === "database") add("database", "Database name");
+  }
+  if (loginKind(kind)) add("username", "Username");
+  const ssh = kind === "ssh-key";
+  const secret = entry("password", "", loginKind(kind) ? 2048 : 8192);
+  secret.className = "key-entry";
+  secret.required = true;
+  const passphrase = entry("password", "", 2048);
+  let privateKey = "";
+  if (ssh) {
+    const file = entry("file");
+    const note = node("small", "Choose a private key file or paste a multiline key into the masked field.");
+    const setKey = text => {
+      privateKey = text.length <= 16384 && text.includes("PRIVATE KEY-----") ? text : "";
+      secret.value = privateKey ? "••••••••" : "";
+      note.textContent = privateKey ? "Private key ready. Save to finish." : "Use an OpenSSH or PEM private key up to 16 KB.";
+    };
+    secret.placeholder = "Paste private key";
+    secret.onpaste = event => {
+      event.preventDefault();
+      file.value = "";
+      setKey(event.clipboardData?.getData("text/plain") || "");
+    };
+    secret.oninput = () => { file.value = ""; setKey(""); };
+    file.onchange = async () => {
+      const selected = file.files[0];
+      if (!selected) return;
+      secret.value = privateKey = "";
+      try {
+        const text = selected.size <= 16384 ? await selected.text() : "";
+        if (file.files[0] === selected && fields.contains(file)) setKey(text);
+      } catch { setKey(""); }
+    };
+    box.append(labeled("Private key file", file), labeled("Private key", secret), note, labeled("Passphrase · optional", passphrase));
+  } else {
+    box.append(labeled(loginKind(kind) ? "Password" : kinds[kind], secret));
+  }
+  box.append(node("small", "Saved in " + storage() + ". Agents cannot read these fields."));
+  return { box, read() {
+    const connection = Object.fromEntries(Object.entries(connections).map(([k, el]) => [k, k === "port" ? Number(el.value) : el.value.trim()]));
+    const value = ssh ? { connection, privateKey, passphrase: passphrase.value || undefined }
+      : loginKind(kind) ? { connection, password: secret.value } : secret.value;
+    privateKey = secret.value = passphrase.value = "";
+    if (ssh) box.querySelector("input[type=file]").value = "";
+    return value;
+  } };
+}
+function keyDialog(item, request, profile = {}) {
+  const draft = request?.prefill || item?.details || {};
   const content = [];
-  const alias = node("input");
-  alias.type = "text";
-  alias.setAttribute("aria-label", "Alias");
+  const alias = entry("text", item?.alias || request?.alias, 96);
   alias.required = true;
-  alias.placeholder = "Company search";
-  alias.maxLength = 96;
-  alias.autocomplete = "off";
+  alias.placeholder = "Development server";
+  const type = node("select");
+  for (const [id, name] of Object.entries(kinds)) {
+    if (!loginKind(id) || (request?.provider || item?.provider || "generic") === "generic") type.add(new Option(name, id));
+  }
+  type.value = draft.kind || "api-key";
   const provider = node("select");
   for (const [id, name] of Object.entries(services)) if (id !== "totp") provider.add(new Option(name, id));
-  const key = node("input", null, "key-entry");
-  key.type = "password";
-  key.setAttribute("aria-label", item ? "New API key" : "API key");
-  key.autocomplete = "new-password";
-  key.spellcheck = false;
-  key.required = true;
+  const service = labeled("Service", provider, "Only Brave Search supports an approved web search.");
+  const details = keyDetails(draft);
+  let input = credentialFields(type.value, { ...draft, ...profile });
   if (item) {
-    content.push(pairs({ Alias: item.alias, Service: services[item.provider] }),
-      node("p", "This replaces the stored key. Existing alias visibility stays the same."));
+    content.push(pairs({ Alias: item.alias, Type: kinds[type.value] }), node("small", "Replaces the stored credential. Alias sharing stays the same."));
   } else {
     if (request) {
-      content.push(pairs({ Session: request.caller, Service: services[request.provider], Expires: date(request.expiresAt) }));
-      alias.value = request.alias;
+      content.push(pairs({ Session: request.caller, Service: services[request.provider] }));
+      if (request.prefill) content.push(node("p", "Suggested by your agent. Check each field before adding the secret.", "suggestion"));
     }
-    const aliasLabel = node("label", "Alias");
-    aliasLabel.append(alias, node("small", "Use a recognizable name. Never put a key here."));
-    content.push(aliasLabel);
-    if (!request) {
-      const serviceLabel = node("label", "Service");
-      const hint = node("small");
-      hint.setAttribute("aria-live", "polite");
-      const describe = () => {
-        hint.textContent = provider.value === "generic"
-          ? "Store the key and optionally share its alias. No agent actions."
-          : "Enables Brave Search requests. Each query needs your approval.";
-      };
-      provider.onchange = describe;
-      describe();
-      serviceLabel.append(provider, hint);
-      content.push(serviceLabel);
-    }
+    content.push(labeled("Credential type", type), labeled("Alias", alias, "A public label. Never enter secrets here."));
+    if (!request) content.push(service);
   }
-  const passwordLabel = node("label", item ? "New API key" : "API key");
-  passwordLabel.append(key, node("small", "Saved in " + storage() + ". Vault sends no key values to agents."));
-  const details = keyDetails(item);
-  content.push(passwordLabel, details.section);
-  const share = node("input");
-  share.type = "checkbox";
+  service.hidden = loginKind(type.value);
+  type.onchange = () => {
+    const next = credentialFields(type.value, type.value === draft.kind ? draft : {});
+    input.box.replaceWith(next.box);
+    input = next;
+    service.hidden = loginKind(type.value);
+    if (service.hidden) provider.value = "generic";
+    $("form-error").hidden = true;
+  };
+  content.push(input.box, details.section);
+  const share = entry("checkbox");
   if (request) {
     share.onchange = () => { submit.textContent = share.checked ? "Save & share alias" : "Save privately"; };
     const checkbox = node("label", null, "check");
-    checkbox.append(share, node("span", "Let this session find the alias and service. This does not authorize use."));
+    checkbox.append(share, node("span", "Let this session find the alias and service only. This does not authorize use."));
     content.push(checkbox, denyButton(request));
   }
   const save = () => {
-    // Clear the field even if the request fails or the local service goes away.
-    const value = key.value;
-    key.value = "";
-    if (item) return change("rotate", { id: item.id, value, details: details.read() }, "Key replaced.");
-    const body = { alias: alias.value.trim(), provider: request ? request.provider : provider.value, value, details: details.read() };
-    if (request) {
-      body.requestId = request.id;
-      body.share = share.checked;
-    }
-    return change("create", body, share.checked ? "Key saved. This session can find its alias." : "Key saved privately.");
+    const value = input.read();
+    const annotations = details.read(type.value);
+    if (item) return change("rotate", { id: item.id, revision: item.updatedAt, value, details: annotations }, "Credential replaced.");
+    const body = { alias: alias.value.trim(), provider: request ? request.provider : provider.value, value, details: annotations };
+    if (request) { body.requestId = request.id; body.share = share.checked; }
+    return change("create", body, share.checked ? "Saved and shared the alias." : "Credential saved privately.");
   };
-  openDialog(item ? "Replace key" : "Add key", item ? "Replace key" : "Save privately", save, content, { requestId: request?.id });
-  if (request) key.focus();
+  openDialog(item ? "Replace credential" : "Add credential", item ? "Replace credential" : "Save privately", save, content, { requestId: request?.id });
+}
+async function viewConnection(item) {
+  const before = revision;
+  const owner = fields.firstChild;
+  try {
+    const response = await localFetch("/api/vault/connection", { method: "POST", body: JSON.stringify({ id: item.id, revision: item.updatedAt }) });
+    const data = await response.json();
+    if (!dialog.open || before !== revision || !state || owner !== fields.firstChild) return;
+    if (response.status === 423) return showLock(state);
+    if (!response.ok) throw new Error();
+    const labels = { engine: "Database type", host: "Host", port: "Port", username: "Username", url: "Sign-in URL", database: "Database" };
+    const values = Object.fromEntries(Object.entries(data.connection).map(([k, v]) => [labels[k], String(v)]));
+    openDialog("Connection details", "Replace credential", () => keyDialog(item, null, data.connection),
+      [pairs({ Alias: item.alias, ...values }), node("small", "Only visible here. Replace the credential to change these fields.")], { cancel: "Done" });
+  } catch {
+    if (before === revision && dialog.open) {
+      $("form-error").textContent = "Unable to open this connection. Close and try again.";
+      $("form-error").hidden = false;
+    }
+  }
 }
 
 // Never write the one-use unlock to storage, the URL or the document.
@@ -846,10 +940,10 @@ function manage(item) {
       change("grant", { id, caller }, "This session can now find the alias."))));
   }
   if (!caller) content.push(node("small", "To share an alias, open Vault from the agent’s MCP session."));
-  const remove = () => openDialog(auth ? "Delete account?" : "Delete key?", auth ? "Delete account" : "Delete key", () =>
-    change("delete", { id }, "Key deleted."), [
+  const remove = () => openDialog(auth ? "Delete account?" : "Delete credential?", auth ? "Delete account" : "Delete credential", () =>
+    change("delete", { id }, "Credential deleted."), [
       pairs({ Alias: item.alias, Service: services[item.provider] }),
-      node("p", auth ? "Confirm you have another way to sign in first. This removes the local setup key and does not disable two-factor authentication at the service." : "This removes the local key and its visibility grants. It cannot be undone. The key remains active at the provider."),
+      node("p", auth ? "Confirm you have another way to sign in first. This removes the local setup key and does not disable two-factor authentication at the service." : "This removes the local credential and its visibility grants. It cannot be undone. The credential remains active at the provider."),
     ], { danger: true });
   const history = button("View activity", () => {
     dialog.close();
@@ -859,11 +953,11 @@ function manage(item) {
     search.focus();
   });
   content.push(history);
-  const replace = auth ? button("Replace setup key", () => accountDialog(item)) : button("Replace key", () => keyDialog(item));
-  const del = button(auth ? "Delete account" : "Delete key", remove, "danger");
+  const replace = auth ? button("Replace setup key", () => accountDialog(item)) : loginKind(item.details?.kind) ? button("View connection", () => viewConnection(item)) : button("Replace credential", () => keyDialog(item));
+  const del = button(auth ? "Delete account" : "Delete credential", remove, "danger");
   replace.disabled = del.disabled = !state.status.available;
   content.push(group("line", replace, del));
-  openDialog(auth ? "Manage account" : "Manage key", "", null, content, { cancel: "Done" });
+  openDialog(auth ? "Manage account" : "Manage credential", "", null, content, { cancel: "Done" });
 }
 function denyButton(req) {
   return button("Deny request", () => change("deny", { requestId: req.id }, "Request denied."), "danger");

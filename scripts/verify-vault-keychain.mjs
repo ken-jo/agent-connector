@@ -109,6 +109,32 @@ try {
     assert.throws(() => authStore.refreshCode(view.token));
     authStore.delete(account.id);
     console.log("PASS single unlock, private TOTP display and status-only MCP response. Device verification", device ? "native" : "simulated");
+    const connection = { host: "fixture.example.test", port: 2222, username: "fixture-user" };
+    const privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "Z".repeat(3600) + "\n-----END OPENSSH PRIVATE KEY-----\n";
+    for (const [kind, profile] of [
+      ["ssh-login", connection], ["ssh-key", connection],
+      ["account", { url: "https://example.test/login", username: connection.username }],
+      ["database", { ...connection, engine: "postgresql", database: "example" }],
+    ]) {
+      const alias = "Test " + kind;
+      const { requestId } = await runTool("vault_request_save", { alias, provider: "generic", prefill: { kind, ...profile } });
+      const secret = randomUUID();
+      const record = { connection: profile, ...(kind === "ssh-key" ? { privateKey, passphrase: secret } : { password: secret }) };
+      const details = { kind, tags: ["example"], scopes: [] };
+      await post("create", { requestId, provider: "generic", alias, value: record, details, share: true });
+      const [saved] = authStore.list();
+      const query = await runTool("vault_search", {});
+      assert.deepEqual(query, [{ alias, id: saved.id, provider: "generic" }]);
+      assert.deepEqual(await runTool("vault_request_status", { requestId }), { state: "saved" });
+      const projection = await post("connection", { id: saved.id, revision: saved.updatedAt });
+      assert.deepEqual(projection, { ok: true, connection: profile });
+      const publicData = JSON.stringify([query, authStore.activity(), authStore.list()]) +
+        readFileSync(join(dir, "vault", "index.json"), "utf8");
+      for (const v of [secret, profile.username, profile.host || profile.url, "PRIVATE KEY"]) assert(!publicData.includes(v));
+      authStore.delete(saved.id);
+    }
+    assert.equal(Object.keys(JSON.parse(readFileSync(join(dir, "vault", "secrets", "agent-vault.index.json"), "utf8")).entries).length, 0);
+    console.log("PASS four credential profiles, multi-part SSH fixture, private connection review, metadata isolation and deletion");
   } finally {
     local.close();
     authStore.protection.close();

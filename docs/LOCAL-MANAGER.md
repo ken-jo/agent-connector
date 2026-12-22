@@ -56,7 +56,7 @@ Manager session only.
 
 Open **Agent Vault** in the same tab. The appearance toggle follows you between
 the two views. On a small screen, open the navigation menu to switch views.
-In **Keys**, choose **Private** or **Discoverable** to filter the list. Search
+In **Credentials**, choose **Private** or **Discoverable** to filter the list. Search
 by alias or service and sort by update time, alias or service. **Manage → View
 activity** shows only events for that entry. Reset the filter to return to all
 events. Clearing activity applies to the entire local history.
@@ -110,6 +110,11 @@ keep that input outside the host process.
 These entry paths create a new key with sharing off. Use `vault_open` for
 session sharing, rotation and approvals. The MCP tool `vault_request_save`
 prefers a running receiver for supported public labels, then uses a local browser if no receiver is available.
+An optional `prefill` object opens an editable local browser form directly.
+Use the [credential field guide](../packages/agent-vault/README.md#review-a-suggested-credential)
+for SSH passwords or private keys, web accounts and databases. Only suggest
+public details. Enter passwords, keys and passphrases in the local form.
+These login profiles support storage and replacement only.
 
 ### Reuse a key across hosts
 
@@ -239,7 +244,7 @@ window that process opens to approve a request or share a label. A standalone
 Vault window can manage the same stored keys but has no current MCP caller.
 
 1. **Save.** Ask the agent to open a private entry window for an alias such as
-   “Work search”. `vault_request_save` takes the alias and service. Enter the
+   “Work search”. `vault_request_save` takes the alias, service and optional suggestions. Enter the
    value only in the private terminal or local masked field. The agent can check
    `vault_request_status`. Saving does not test the key with the service.
 2. **Share an alias.** Use `vault_open` to choose which entries this session may
@@ -251,7 +256,7 @@ Vault window can manage the same stored keys but has no current MCP caller.
    one approval, even on failure. Brave receives the query and authentication
    header. The agent receives result titles and URLs. Generic entries support
    storage and alias discovery only.
-4. **Review and revoke.** Use **Keys** to remove a session's visibility,
+4. **Review and revoke.** Use **Credentials** to remove a session's visibility,
    replace a value or delete a local entry. Review **Activity** for decisions
    and outcomes. Local deletion does not cancel a key at its provider.
 

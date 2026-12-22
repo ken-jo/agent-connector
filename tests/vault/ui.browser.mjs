@@ -262,3 +262,74 @@ test("only the first explicit display in the unlocking tab uses the recent devic
   await page.getByRole("button", { name: "Verify and show" }).waitFor();
   assert.equal(calls, 1);
 });
+
+test("an SSH draft is editable, unshared and missing its password until the user enters it", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+  const prefill = { kind: "ssh-login", host: "dev.example.test", port: 2222, username: "demo",
+    tags: ["dev"], scopes: ["read"], expiresOn: "2099-06-01" };
+  vault.requests = [{ id: "fixture", kind: "save", caller: vault.caller, provider: "generic",
+    alias: "Work", prefill, expiresAt: start + 300000, available: true }];
+  let body;
+  await page.route("**/api/vault/create", route => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  const input = name => page.getByLabel(name, { exact: true });
+  for (const [name, expected] of [["Credential type","ssh-login"],["Host",prefill.host],["Port","2222"],["Username","demo"],
+    ["Tags","dev"],["Permission scopes","read"],["Block use from (UTC)",prefill.expiresOn],["Password",""]]) {
+    assert.equal(await input(name).inputValue(), expected);
+  }
+  assert.equal(await input("Password").getAttribute("type"), "password");
+  assert.equal(await page.locator(".check input").isChecked(), false);
+  assert(await page.locator("#modal").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await input("Port").fill("2022");
+  await input("Username").fill("corrected");
+  assert.equal(body, undefined);
+  await input("Password").fill("fixture-password");
+  await page.locator("#submit").click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.equal(body.share, false);
+  assert.deepEqual(body.value.connection,{ host: prefill.host, port: 2022, username: "corrected" });
+  assert.equal(body.details.kind, "ssh-login");
+  assert.equal(body.value.password, "fixture-password");
+  assert(!(await page.content()).includes("fixture-password"));
+});
+
+test("credential types replace private fields and accept a local multiline key file", async t => {
+  const { page, open } = await fixture(t);
+  await open();
+  await page.locator("#add").click();
+  const input = name => page.getByLabel(name, { exact: true });
+  const type = input("Credential type");
+  await input("Alias").fill("Example");
+  await type.selectOption("account");
+  await input("Sign-in URL").fill("https://accounts.example.test");
+  await input("Password").fill("test-password");
+  await type.selectOption("database");
+  assert.equal(await input("Password").inputValue(),"");
+  assert.equal(await input("Port").inputValue(),"5432");
+  await input("Database type").selectOption("mysql");
+  assert.equal(await input("Port").inputValue(),"3306");
+  await type.selectOption("ssh-key");
+  assert.equal(await input("Port").inputValue(),"22");
+  await input("Host").fill("test.example");
+  await input("Username").fill("demo");
+  const sample = "-----BEGIN OPENSSH PRIVATE KEY-----\nZmFrZQ==\n-----END OPENSSH PRIVATE KEY-----\n";
+  await input("Private key file").setInputFiles({name:"test.key",mimeType:"text/plain",buffer:Buffer.from(sample)});
+  await page.getByText("Private key ready.", {exact:false}).waitFor();
+  assert(!(await page.content()).includes("ZmFrZQ=="));
+  await input("Passphrase · optional").fill("test-passphrase");
+  let body;
+  await page.route("**/api/vault/create", route => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ json: {ok:true} });
+  });
+  await page.locator("#submit").click();
+  await page.locator("#modal").waitFor({state:"hidden"});
+  assert.equal(body.value.privateKey,sample);
+  assert.equal(body.value.passphrase,"test-passphrase");
+  assert.equal(body.provider,"generic");
+  assert(!JSON.stringify(body).includes("test-password"));
+});

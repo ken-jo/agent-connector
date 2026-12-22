@@ -67,6 +67,12 @@ function checkMcp(version, bin, ...args) {
     "vault_run_action", "vault_search",
   ]);
   const authentication = list.tools.find(t => t.name === "vault_request_authentication");
+  const prefill = list.tools.find(t => t.name === "vault_request_save").inputSchema.properties.prefill;
+  assert.equal(prefill.additionalProperties, false);
+  assert.deepEqual(prefill.required, ["kind"]);
+  assert.deepEqual(Object.keys(prefill.properties).sort(), [
+    "database", "engine", "expiresOn", "host", "kind", "port", "scopes", "tags", "url", "username",
+  ]);
   assert.deepEqual(authentication.inputSchema.required, ["itemId"]);
   assert.deepEqual(Object.keys(authentication.inputSchema.properties), ["itemId"]);
   assert.equal(authentication.inputSchema.additionalProperties, false);

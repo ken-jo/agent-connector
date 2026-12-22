@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { McpError, type McpTool } from "../sdk/stdio.js";
 import { isProvider, operationFor, providerIds, providerLabel, runSearch } from "./providers.js";
 import { VaultError, type VaultStore, type VaultItem } from "./store.js";
+import { prefillSchema, validatePrefill } from "./credentials.js";
 
 type Body = Record<string, unknown>;
 type State = "pending" | "saved" | "approved" | "denied" | "expired" | "used" | "failed" | "shown";
@@ -20,6 +21,7 @@ interface Request {
   expiresAt: number;
   state: State;
   terminal?: boolean;
+  prefill?: Body;
 }
 
 function field(value: unknown, max = 96): string {
@@ -59,6 +61,7 @@ export class VaultRequests {
       if (req.expiresAt > time) continue;
       if (req.state === "pending" || req.state === "approved") {
         req.state = "expired";
+        delete req.prefill;
         if (!this.store.protection.status().locked) this.store.record("expired", req.itemId ?? "", this.caller);
       }
       if (time - req.expiresAt > 300_000) this.entries.delete(id);
@@ -78,13 +81,13 @@ export class VaultRequests {
     return req;
   }
 
-  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt">) {
+  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill">) {
     this.expire();
     if ([...this.entries.values()].filter(r => r.state === "pending").length >= 5 || this.entries.size >= 100) throw new McpError("Request limit reached.");
     const req: Request = { ...details, caller: this.caller, id: randomUUID(), expiresAt: this.now() + 300_000, state: "pending" };
     this.entries.set(req.id, req);
     const scope = this.scope!;
-    if (req.kind === "save" && validPrivateInput(req)) {
+    if (req.kind === "save" && !req.prefill && validPrivateInput(req)) {
       req.terminal = true;
       // Leave slow prompts active without blocking the serialized MCP transport.
       const completion = requestPrivateInput("agent-vault", req, AbortSignal.any([scope, this.stop.signal])).then(result => {
@@ -110,7 +113,7 @@ export class VaultRequests {
     try { await this.launch("approvals"); }
     catch {
       this.entries.delete(req.id);
-      throw new McpError(req.kind === "save" ? "Local Vault UI unavailable. Start vault tui in an interactive terminal and retry with a simple public alias."
+      throw new McpError(req.kind === "save" && !req.prefill ? "Local Vault UI unavailable. Start vault tui in an interactive terminal and retry with a simple public alias."
         : "Open this session on a desktop with a local Vault window to review the request.");
     }
     return { requestId: req.id, state: req.state, expiresAt: req.expiresAt };
@@ -128,8 +131,9 @@ export class VaultRequests {
   save(body: Body) {
     const req = this.get(body.requestId, "pending");
     if (req.kind !== "save" || body.provider !== req.provider) throw new VaultError("invalid-request");
-    const item = this.store.create(field(body.alias), req.provider, body.value as string, body.details);
+    const item = this.store.create(field(body.alias), req.provider, body.value, body.details);
     req.state = "saved";
+    delete req.prefill;
     if (body.share === true) this.store.grant(item.id, this.caller);
   }
 
@@ -142,6 +146,7 @@ export class VaultRequests {
     const state = allow ? "approved" : "denied";
     this.store.record(state, req.itemId ?? "", this.caller);
     req.state = state;
+    delete req.prefill;
   }
 
   // Only the local HTTP handler calls this. Recheck the requesting session
@@ -204,9 +209,10 @@ export class VaultRequests {
         run: async () => { await this.launch("keys"); return { state: "opened", session: this.caller }; },
       },
       {
-        name: "vault_request_save", description: "Prefer vault_save_local when available. Otherwise request a private save via the running Vault TUI or browser. Only check status for pending requests. Supply only a public label and service. Never send a key.",
-        inputSchema: schema({ alias: str, provider: { type: "string", enum: [...providerIds, "ask"], description: "Use ask to let the user select the service in a host form." } }, ["alias", "provider"]),
+        name: "vault_request_save", description: "Open a private credential form. For SSH, account and database logins use provider generic and prefill.kind (ssh-login, ssh-key, account or database). Suggest only known non-sensitive fields for user review. Use vault_save_local only for simple keys without prefill. Never ask for or send passwords, tokens, private keys or passphrases. Saving does not connect or sign in.",
+        inputSchema: schema({ alias: str, prefill: prefillSchema, provider: { type: "string", enum: [...providerIds, "ask"], description: "Use ask to let the user select the service in a host form." } }, ["alias", "provider"]),
         run: async (args, context) => {
+          if (Object.keys(args).some(k => !["alias", "provider", "prefill"].includes(k))) throw new VaultError("invalid-input");
           const alias = field(args.alias);
           let provider = args.provider;
           if (provider === "ask") {
@@ -217,7 +223,8 @@ export class VaultRequests {
             provider = providerIds.find(id => providerLabel(id) === result.value);
           }
           if (!isProvider(provider) || provider === "totp") throw new VaultError("invalid-input");
-          return this.request({ kind: "save", alias, provider });
+          const prefill = args.prefill === undefined ? undefined : validatePrefill(args.prefill, provider);
+          return this.request({ kind: "save", alias, provider, prefill });
         },
       },
       {
@@ -285,10 +292,11 @@ export function editVault(store: VaultStore, requests: VaultRequests | undefined
       if (body.requestId) {
         if (!requests) throw new VaultError("invalid-request");
         requests.save(body);
-      } else store.create(field(body.alias), body.provider as VaultItem["provider"], body.value as string, body.details);
+      } else store.create(field(body.alias), body.provider as VaultItem["provider"], body.value, body.details);
       break;
+    case "connection": return { ok: true, connection: store.connection(id(), body.revision) };
     case "details": store.updateDetails(id(), body.details, body.revision); break;
-    case "rotate": store.rotate(id(), body.value as string, body.details); break;
+    case "rotate": store.rotate(id(), body.value, body.details, body.revision); break;
     case "delete": store.delete(id()); break;
     case "grant":
       if (!requests || body.caller !== requests.caller) throw new VaultError("invalid-caller");

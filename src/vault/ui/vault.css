@@ -118,3 +118,10 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
 .verification-code { font:600 clamp(24px,7vw,38px)/1.25 var(--mono); font-variant-numeric:tabular-nums; letter-spacing:.1em; user-select:all }
 .auth-code progress { accent-color:var(--accent); width:min(100%,220px); height:6px }
 #fields input[type=file] { min-width:0; max-width:100% }
+.credential-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; min-width:0 }
+.host-port { display:grid; grid-template-columns:minmax(0,1fr) 96px; gap:12px }
+.credential-fields label,.host-port input { min-width:0 }
+#fields .suggestion { background:var(--wash); padding:12px 14px; border-left:3px solid var(--accent); border-radius:8px; font-size:14px }
+#fields .credential-fields input[type=file] { padding:9px; font-size:13px }
+#fields label[hidden] { display:none }
+@media (max-width:380px) { .host-port { grid-template-columns:minmax(0,1fr) 76px; gap:8px } }

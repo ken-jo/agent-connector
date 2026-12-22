@@ -26,7 +26,7 @@ export function registerVaultInput(pi, gate, getPrompt, addFromTerminal) {
   pi.registerTool({
     name: "vault_save_local",
     label: "Agent Vault · Private input",
-    description: "Preferred for saving an API key in an interactive terminal. Opens a masked terminal dialog and returns final status. Supply a public alias only. Never ask for a key in chat or poll for status.",
+    description: "Save one simple API key in a masked terminal dialog. For SSH, account or database credentials or suggested details, use vault_request_save with prefill instead. Never ask for secrets in chat or poll for status.",
     parameters: z ? z.object({ alias: z.string(), provider: z.enum(["generic", "brave-search"]).optional() }).strict() : {
       type: "object", additionalProperties: false, required: ["alias"],
       properties: { alias: { type: "string" }, provider: { type: "string", enum: ["generic", "brave-search"] } },

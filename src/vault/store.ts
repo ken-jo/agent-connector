@@ -6,6 +6,7 @@ import { expired, validDetails, type KeyDetails } from "./details.js";
 import { isProvider, operationFor, type ProviderId } from "./providers.js";
 import { randomUUID } from "node:crypto";
 import { currentCode, normalizeSetup } from "./totp.js";
+import { encodeCredential, isLogin, maxParts, readCredential } from "./credentials.js";
 import {
   lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,
 } from "node:fs";
@@ -34,6 +35,7 @@ export interface VaultEvent {
 interface StoredItem extends Omit<VaultItem, "grants"> {
   /** A new keystore account is staged for every rotation. Never exposed by the UI. */
   slot: string;
+  parts?: number;
   /** Only rotating the key or changing this caller's grant invalidates its approvals. */
   grantedAt: Record<string, string>;
 }
@@ -44,6 +46,12 @@ interface State {
   protection?: Policy;
   /** Crash recovery for a staged or superseded OS account. Never an active slot. */
   retired?: string;
+  retiredParts?: number;
+}
+
+function part(slot: string, index: number) { return index ? slot + "." + index : slot; }
+function validParts(n: unknown): n is number {
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= maxParts;
 }
 
 const SERVICE = "agent-vault";
@@ -131,10 +139,12 @@ function readState(path: string): State {
       && (data.protection === undefined || (isId(data.protection.epoch) && validInterval(data.protection.minutes)))
       && data.items.every(row => isId(row.id) && isId(row.slot)
         && (row.details === undefined || validDetails(row.details))
+        && (isLogin(row.details?.kind) ? row.provider === "generic" && validParts(row.parts) : row.parts === undefined)
         && validAlias(row.alias) && isProvider(row.provider) && isTimestamp(row.updatedAt)
         && row.grantedAt && typeof row.grantedAt === "object" && !Array.isArray(row.grantedAt)
         && Object.entries(row.grantedAt).every(([caller, at]) => isCaller(caller) && isTimestamp(at)))
       && (data.retired === undefined || (isId(data.retired) && !data.items.some(row => row.slot === data.retired)))
+      && (data.retiredParts === undefined || (!!data.retired && validParts(data.retiredParts)))
       && data.events.every(event => EVENTS.has(event.action) && (event.caller === "local" || isCaller(event.caller))
         && (isId(event.id) || event.id === "") && isTimestamp(event.at));
     if (valid) return data;
@@ -314,9 +324,9 @@ export class VaultStore {
       .map(item => publicItem(item, caller));
   }
 
-  create(alias: string, provider: VaultItem["provider"], value: string, details?: unknown): VaultItem {
+  create(alias: string, provider: VaultItem["provider"], value: unknown, details?: unknown): VaultItem {
     if (!validAlias(alias) || !isProvider(provider)) throw new VaultError("invalid-item");
-    validateValue(value, alias);
+    if (typeof value === "string") validateValue(value, alias);
     return this.save({ id: randomUUID(), alias: alias.trim().normalize("NFC"), provider }, value, details);
   }
 
@@ -324,7 +334,9 @@ export class VaultStore {
     if (!validDetails(details)) throw new VaultError("invalid-details");
     this.update(state => {
       const item = itemOf(state, id);
-      if (item.provider === "totp") throw new VaultError("invalid-details");
+      if (item.provider === "totp" || ((isLogin(details.kind) || item.parts) && item.details?.kind !== details.kind)) {
+        throw new VaultError("invalid-details");
+      }
       if (item.updatedAt !== revision) throw new VaultError("access-changed");
       item.details = details;
       item.updatedAt = nextRevision(item.updatedAt);
@@ -333,38 +345,45 @@ export class VaultStore {
     });
   }
 
-  rotate(id: string, value: string, details?: unknown): VaultItem {
+  rotate(id: string, value: unknown, details?: unknown, revision?: unknown): VaultItem {
     if (!isId(id)) throw new VaultError("not-found");
-    return this.save(id, value, details);
+    return this.save(id, value, details, revision);
   }
 
   // The OS store and our JSON index cannot commit atomically. Retry after an
   // interruption only on the next key mutation, never on metadata-only reads.
   private recover(state: State, native: SecretStore): void {
     if (!state.retired) return;
-    native.delete(state.retired);
+    for (let i = 0; i < (state.retiredParts ?? 1); i++) native.delete(part(state.retired, i));
     delete state.retired;
+    delete state.retiredParts;
     writePrivateJson(this.path, state);
   }
 
   /** Stage a fresh account so failed saves leave an existing key intact. */
-  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider">, value: string, details?: unknown): VaultItem {
+  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider">, value: unknown, details?: unknown, revision?: unknown): VaultItem {
     return this.exclusive(state => {
       const item: StoredItem = typeof target === "string"
         ? itemOf(state, target)
         : { ...target, grantedAt: {}, slot: "", updatedAt: "" };
-      if (item.provider === "totp") {
-        if (!this.protection.status().method) throw new VaultError("verification-unavailable");
-        if (details !== undefined) throw new VaultError("invalid-details");
-        value = normalizeSetup(value, item.alias);
-      }
-      validateValue(value, item.alias);
+      if (item.parts && revision !== item.updatedAt) throw new VaultError("access-changed");
       if (details !== undefined) {
-        if (!validDetails(details)) throw new VaultError("invalid-details");
+        if (!validDetails(details) || item.provider === "totp" ||
+            (item.slot && (item.parts || isLogin(details.kind)) && item.details?.kind !== details.kind)) throw new VaultError("invalid-details");
         item.details = details;
       }
-      if (item.details) {
-        for (const label of [...item.details.tags, ...item.details.scopes]) validateValue(value, label);
+      let chunks: string[];
+      const structured = item.details && isLogin(item.details.kind);
+      if (structured && item.details) {
+        if (item.provider !== "generic") throw new VaultError("invalid-credential");
+        chunks = encodeCredential(item.details, value, item.alias);
+      } else {
+        if (typeof value !== "string") throw new VaultError("invalid-value");
+        if (item.provider === "totp" && !this.protection.status().method) throw new VaultError("verification-unavailable");
+        const secret = item.provider === "totp" ? normalizeSetup(value, item.alias) : value;
+        validateValue(secret, item.alias);
+        if (item.details) for (const label of [...item.details.tags, ...item.details.scopes]) validateValue(secret, label);
+        chunks = [secret];
       }
       if (!item.slot && state.items.some(row => normalize(row.alias) === normalize(item.alias))) {
         throw new VaultError("duplicate-alias");
@@ -372,20 +391,26 @@ export class VaultStore {
       const native = this.keystore();
       this.recover(state, native);
       const previous = item.slot;
+      const previousParts = item.parts;
       const slot = randomUUID();
-      writePrivateJson(this.path, { ...state, retired: slot });
+      writePrivateJson(this.path, { ...state, retired: slot, retiredParts: structured ? chunks.length : undefined });
       try {
-        native.set(slot, value);
+        for (const [i, chunk] of chunks.entries()) {
+          const name = part(slot, i);
+          native.set(name, chunk);
+          if (structured && native.get(name) !== chunk) throw new VaultError("store-failed");
+        }
         this.protection.requireOpen(state.protection ?? initialPolicy);
         if (!previous) state.items.push(item);
         item.slot = slot;
+        if (structured) item.parts = chunks.length;
         item.updatedAt = nextRevision(item.updatedAt);
         for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
         append(state, previous ? "rotated" : "created", item.id);
-        if (previous) state.retired = previous;
+        if (previous) { state.retired = previous; state.retiredParts = previousParts; }
         writePrivateJson(this.path, state);
       } catch (err) {
-        try { native.delete(slot); } catch { /* preserve the original error */ }
+        try { for (let i = 0; i < chunks.length; i++) native.delete(part(slot, i)); } catch { /* durable retry */ }
         throw err;
       }
       try { this.recover(state, native); } catch { /* durable retry on the next key mutation */ }
@@ -398,9 +423,16 @@ export class VaultStore {
       const item = itemOf(state, id);
       const native = this.keystore();
       this.recover(state, native);
-      native.delete(item.slot);
+      if (item.parts) {
+        state.retired = item.slot;
+        state.retiredParts = item.parts;
+      } else native.delete(item.slot);
       state.items = state.items.filter(row => row.id !== id);
       append(state, "deleted", id);
+      if (item.parts) {
+        writePrivateJson(this.path, state);
+        this.recover(state, native);
+      }
     });
   }
 
@@ -448,6 +480,23 @@ export class VaultStore {
     if (!value) throw new VaultError("not-found");
     this.protection.requireOpen(state.protection ?? initialPolicy);
     return value;
+  }
+
+  // Private local editor only. Never return the full record, even to the UI.
+  connection(id: string, revision: unknown) {
+    return this.exclusive(state => {
+      const item = itemOf(state, id);
+      if (!item.parts || !item.details || item.updatedAt !== revision) throw new VaultError("access-changed");
+      const native = this.keystore();
+      let encoded = "";
+      for (let i = 0; i < item.parts; i++) {
+        const chunk = native.get(part(item.slot, i));
+        if (!chunk) throw new VaultError("not-found");
+        encoded += chunk;
+      }
+      this.protection.requireOpen(state.protection ?? initialPolicy);
+      return readCredential(item.details, encoded, item.alias).connection;
+    });
   }
 
   // A short-lived display is local to one UI process. No seed or code is
@@ -502,7 +551,7 @@ export class VaultStore {
   }): T {
     return this.exclusive(state => {
       const item = itemOf(state, id);
-      if (item.provider === "totp") throw new VaultError("not-available");
+      if (item.provider === "totp" || item.parts) throw new VaultError("not-available");
       if (expired(item.details)) throw new VaultError("key-expired");
       if (approval && (!operationFor(item.provider) || !isCaller(approval.caller)
         || (approval.provider !== undefined && approval.provider !== item.provider)

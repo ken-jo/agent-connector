@@ -1,6 +1,6 @@
-/** Optional local annotations. These fields never cross the MCP boundary. */
+/** Local annotations. Suggestions are accepted on input, never returned over MCP. */
 export interface KeyDetails {
-  kind: "api-key" | "pat" | "token";
+  kind: "api-key" | "pat" | "token" | "ssh-login" | "ssh-key" | "account" | "database";
   expiresOn?: string;
   tags: string[];
   scopes: string[];
@@ -23,6 +23,6 @@ export function validDetails(data: unknown): data is KeyDetails {
     const date = new Date(expiresOn);
     if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== expiresOn) return false;
   }
-  return (kind === "api-key" || kind === "pat" || kind === "token") &&
+  return ["api-key", "pat", "token", "ssh-login", "ssh-key", "account", "database"].includes(kind) &&
     labels(tags) && labels(scopes) && Object.keys(data).every(k => ["kind","expiresOn","tags","scopes"].includes(k));
 }

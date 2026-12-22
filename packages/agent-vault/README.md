@@ -1,10 +1,10 @@
 # Agent Vault
 
-Store API keys, generate verification codes locally and approve individual agent actions. Run the Vault on its own or connect a local MCP host. Harness Manager is optional. This release candidate requires Node.js 22 or newer.
+Store API keys, tokens, SSH logins, web accounts and database credentials. Generate verification codes locally and approve individual agent actions. Run the Vault on its own or connect a local MCP host. Harness Manager is optional. This release candidate requires Node.js 22 or newer.
 
 ## Try a local build
 
-From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.4.tgz`. The same archive works across platforms.
+From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.5.tgz`. The same archive works across platforms.
 
 1. Run `agent-vault doctor` to check the native store and device verification without requesting authentication.
 2. Run `agent-vault` to open the local UI. Keep its private link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
@@ -22,6 +22,31 @@ The local signature provides no publisher identity. Use a trusted source for the
 ## Private input in the host
 
 Run `agent-vault extension omp` or `agent-vault extension pi` to print the absolute extension path. Load that file with the host's `-e` option. The extensions provide only `/vault-add` and `vault_save_local`. Use one extension per host, including any existing family extension. The MCP server remains responsible for sharing and approved actions. Always wait for the masked dialog before typing a key.
+
+## Review a suggested credential
+
+Use **Credentials → Add credential** or ask your agent to open a form. For example, the agent can call `vault_request_save` with the following public details.
+
+```json
+{
+  "alias": "dev-server",
+  "provider": "generic",
+  "prefill": { "kind": "ssh-login", "host": "dev.example.test", "port": 22, "username": "demo", "tags": ["dev"] }
+}
+```
+
+| Kind | Optional suggestions |
+| --- | --- |
+| `api-key`, `pat`, `token` | Common labels only |
+| `ssh-login`, `ssh-key` | Host, port, username |
+| `account` | HTTP(S) sign-in URL without embedded credentials, query or fragment, and username |
+| `database` | Engine, host, port, database name and username |
+
+All types accept `tags`, `scopes` and `expiresOn` (YYYY-MM-DD). Only suggest information the agent already knows and the user considers public. Tool arguments can appear in host history. Leave private connection details blank for local entry. Never put secrets in tool arguments or labels.
+
+With `prefill`, Vault opens a local browser form. Review or correct the suggestions, then enter the secret there. For an SSH key, choose a file or paste a multiline OpenSSH or PEM key and optionally add its passphrase. **Save privately** leaves sharing off. **Manage → View connection** shows the stored connection fields in the unlocked window. Replacing a credential requires entering its secret again.
+
+Login profiles use `generic` storage only. Vault does not connect to SSH servers, sign in to websites or query databases. Connection details and secret values live in the OS keystore. The local index stores labels, type and lifecycle metadata. Upgrade clients sharing this data directory before saving the first login profile. Older releases cannot read the new types.
 
 ## Set up an authenticator
 

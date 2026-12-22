@@ -297,3 +297,46 @@ describe("Vault device protection", () => {
     expect(Object.keys(state.protection).sort()).toEqual(["epoch", "minutes"]);
   });
 });
+
+const host = { host: "example.internal", port: 22, username: "test-user" };
+const privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "Z".repeat(3600) + "\n-----END OPENSSH PRIVATE KEY-----\n";
+const annotations = (kind: string) => ({ kind, tags: ["work"], scopes: [] });
+it.each([
+  ["ssh-login", host],
+  ["ssh-key", host],
+  ["account", { url: "https://example.test/login", username: "test-user" }],
+  ["database", { ...host, port: 5432, engine: "postgresql", database: "reports" }],
+] as const)("stores %s profiles in the native store and exposes only connection fields to the editor", (kind, connection) => {
+  const data = kind === "ssh-key" ? { connection, privateKey, passphrase: value } : { connection, password: value };
+  const item = store.create("Demo", "generic", data, annotations(kind));
+  expect(store.connection(item.id, item.updatedAt)).toEqual(connection);
+  expect(() => store.withSecret(item.id, String)).toThrow("not-available");
+  expect(() => store.updateDetails(item.id, annotations("api-key"), item.updatedAt)).toThrow("invalid-details");
+  if (kind === "ssh-key") expect(accounts.size).toBeGreaterThan(1);
+  store.grant(item.id, caller);
+  expect(() => store.connection(item.id, item.updatedAt)).toThrow("access-changed");
+  const visible = JSON.stringify([store.activity(),store.search(caller, ""),store.list()]) +
+    readFileSync(join(dir,"vault","index.json"),"utf8");
+  for (const v of [connection.username, value, privateKey.slice(0, 35), "example.internal"]) expect(visible).not.toContain(v);
+  expect(store.search(caller, host.username)).toEqual([]);
+  const revision = store.list()[0]!.updatedAt;
+  const replacement = { ...connection, username: "new-user" };
+  const updated = store.rotate(item.id, { ...data, connection: replacement }, annotations(kind), revision);
+  expect(store.connection(item.id, updated.updatedAt)).toEqual(replacement);
+  store.delete(item.id);
+  expect(accounts.size).toBe(0);
+});
+it("does not repurpose a login as a provider key, accept arbitrary fields or replace a good key on failed writes", () => {
+  const data = { connection: host, privateKey, passphrase: value };
+  const details = annotations("ssh-key");
+  expect(() => store.create("Demo","brave-search",data,details)).toThrow();
+  expect(() => store.create("Demo","generic",{...data,privateKey:"wrong"},details)).toThrow();
+  expect(() => store.create("Demo","generic",{...data,connection:{...host,password:value}},details)).toThrow();
+  const item = store.create("Demo","generic",data,details);
+  failWrites = true;
+  expect(() => store.rotate(item.id,data,details,item.updatedAt)).toThrow();
+  failWrites = false;
+  expect(store.connection(item.id,item.updatedAt)).toEqual(host);
+  store.delete(item.id);
+  expect(accounts.size).toBe(0);
+});

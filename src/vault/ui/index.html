@@ -18,7 +18,7 @@
       <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
       <div><small>Agent Vault</small><h1 id="locked-title">Vault locked</h1></div>
       <p id="unlock-help"></p>
-      <small>Unlocking this session keeps your keys private. Each agent action still needs your approval.</small>
+      <small>Unlocking this session keeps your credentials private. Each agent action still needs your approval.</small>
       <button type="button" class="primary" id="unlock" aria-describedby="unlock-help">Unlock Vault</button>
       <p id="unlock-error" role="alert" hidden></p>
       <a id="return-manager" href="/" hidden>Back to Harness Manager</a>
@@ -45,7 +45,7 @@
       <div class="nav-title">Workspace</div>
       <a class="nav-link" href="#keys" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="5"/><path d="m12 12 8 8m-2-2 3-3m-6 0 2-2"/></svg>
-        Keys <span class="count" id="key-count">–</span>
+        Credentials <span class="count" id="key-count">–</span>
       </a>
       <a class="nav-link" href="#authenticator">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
@@ -81,22 +81,22 @@
     </header>
     <main id="main" tabindex="-1" class="stack">
       <div class="split heading">
-        <div><h1 id="view-title">API keys</h1><p id="description"></p></div>
+        <div><h1 id="view-title">Credentials</h1><p id="description"></p></div>
         <button class="primary" id="add-account" type="button" hidden>Add account</button>
         <button class="primary" id="add" type="button" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add key
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add credential
         </button>
       </div>
       <div id="problem" class="notice bad" role="alert" hidden></div>
       <div id="context" class="notice" hidden></div>
-      <div id="summary" role="group" aria-label="Key visibility" hidden></div>
+      <div id="summary" role="group" aria-label="Credential visibility" hidden></div>
       <div class="box stack">
     <div class="tools">
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
         <input id="search" type="search" placeholder="Search by alias or service" aria-label="Search by alias or service" autocomplete="off" spellcheck="false">
       </label>
-      <select id="sort" aria-label="Sort keys">
+      <select id="sort" aria-label="Sort credentials">
         <option value="recent">Recently updated</option>
         <option value="expiry">Expiring first</option>
         <option value="alias">Alias A–Z</option>
@@ -111,10 +111,10 @@
     </section>
       </div>
       <details id="help" class="box">
-        <summary>How do I use a saved key with an agent?</summary>
-        <p><strong>Save privately.</strong> Enter the key here. You can replace it or edit its details without connecting an agent.</p>
+        <summary>How do I use a saved credential with an agent?</summary>
+        <p><strong>Save privately.</strong> Enter the credential here. You can replace it or edit its details without connecting an agent.</p>
         <p><strong>Share an alias.</strong> Ask your agent to open Vault, then choose Share alias in that window. The session can find the alias, service and entry ID until you revoke access or the session closes.</p>
-        <p><strong>Approve one action.</strong> Review the request and destination before approving. Brave Search supports a single web search per approval. Storage-only keys have no agent actions.</p>
+        <p><strong>Approve one action.</strong> Review the request and destination before approving. Brave Search supports a single web search per approval. Storage-only credentials have no agent actions.</p>
       </details>
     </main>
   </div>

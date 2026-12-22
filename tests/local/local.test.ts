@@ -299,3 +299,37 @@ it("invalidates a one-use MCP approval across lock and reauthentication", async 
   agent.close();
   expect(store.list()[0]?.grants).toEqual([]);
 });
+
+it("offers a non-secret editable credential draft and returns no connection details to the host", async () => {
+  const open = vi.fn(async (_url:string) => {});
+  app = await startLocal({mode:"vault-mcp",store,open});
+  const session = app.requests!;
+  const prefill = { kind:"ssh-login", host:"dev.example.test", port:22, username:"dev", tags:["cloud"], scopes:["read"], expiresOn:"2099-11-10" };
+  const request = await invoke(session,"vault_request_save",{alias:"Dev",provider:"generic",prefill});
+  expect(Object.keys(request).sort()).toEqual(["expiresAt","requestId","state"]);
+  const api = client(open.mock.calls[0]![0]);
+  const requestId = request.requestId;
+  expect((await api("vault")).data.requests[0].prefill).toEqual(prefill);
+  const connection = { host:prefill.host, port:2222, username:"corrected" };
+  expect((await api("vault/create",{requestId, alias:"Local",provider:"generic",
+    details:{kind:prefill.kind, tags:[], scopes:[]}, value:{connection,password:value}, share:true})).status).toBe(200);
+  const item = store.list()[0]!;
+  expect((await api("vault/connection",{id:item.id, revision:item.updatedAt})).data).toEqual({ok:true,connection});
+  expect((await api("vault")).data.requests).toEqual([]);
+  expect(await invoke(session,"vault_search",{})).toEqual([{id:item.id,alias:"Local",provider:"generic"}]);
+  expect(await invoke(session,"vault_request_status",{requestId})).toEqual({state:"saved"});
+  await expect(invoke(session,"vault_request_access",{itemId:item.id,query:"test"})).rejects.toThrow();
+});
+it("strictly rejects secret arguments, unexpected fields and malformed suggestions before launch", async () => {
+  const launch = vi.fn(async () => {});
+  const session = new VaultRequests(store,launch);
+  for (const fields of [{password:value},{privateKey:value},{passphrase:value},{value},{port:65536},{port:"22"},
+    {username:"x\ny"},{kind:"totp"},{host:"ssh://a:b@domain"},{kind:"account",url:"https://a:b@domain"},
+    {kind:"account",url:"https://login.example/?key=x"},{kind:"database",engine:"bogus"},{expiresOn:"2026-02-30"},
+    {kind:"pat",tags:[value+" bad"]},{kind:"api-key",host:"dev"}]) {
+    await expect(invoke(session,"vault_request_save",{alias:"Demo",provider:"generic",prefill:{kind:"ssh-key",...fields}})).rejects.toThrow();
+  }
+  await expect(invoke(session,"vault_request_save",{alias:"Demo",provider:"generic",password:value})).rejects.toThrow();
+  expect(launch).not.toHaveBeenCalled();
+  expect(session.pending()).toEqual([]);
+});
