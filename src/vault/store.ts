@@ -7,6 +7,7 @@ import { isProvider, operationFor, type ProviderId } from "./providers.js";
 import { randomUUID } from "node:crypto";
 import { currentCode, normalizeSetup } from "./totp.js";
 import { encodeCredential, isLogin, maxParts, readCredential } from "./credentials.js";
+import { matchesKind, remotePlan, runRemote, type RemoteTask, type RemoteConsent } from "./remote.js";
 import {
   lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,
 } from "node:fs";
@@ -510,11 +511,14 @@ export class VaultStore {
     return value;
   }
 
-  // Private local editor only. Never return the full record, even to the UI.
-  connection(id: string, revision: unknown) {
+  private profile(id: string, revision: unknown, action?: { caller: string; once: boolean; task: RemoteTask }) {
     return this.exclusive(state => {
       const item = itemOf(state, id);
-      if (!item.parts || !item.details || item.updatedAt !== revision) throw new VaultError("access-changed");
+      const version = action && !action.once ? item.grantedAt[action.caller] : item.updatedAt;
+      if (!item.parts || !item.details || !version || version !== revision) throw new VaultError("access-changed");
+      if (action && (!isCaller(action.caller) || expired(item.details) || !matchesKind(action.task, item.details.kind))) {
+        throw new VaultError("not-available");
+      }
       const native = this.keystore();
       let encoded = "";
       for (let i = 0; i < item.parts; i++) {
@@ -523,8 +527,22 @@ export class VaultStore {
         encoded += chunk;
       }
       this.protection.requireOpen(state.protection ?? initialPolicy);
-      return readCredential(item.details, encoded, item.alias).connection;
+      return readCredential(item.details, encoded, item.alias);
     });
+  }
+
+  // Private local editor only. Never return the full record, even to the UI.
+  connection(id: string, revision: unknown) {
+    return this.profile(id, revision).connection;
+  }
+
+  planRemote(id: string, revision: string, action: { caller: string; once: boolean; task: RemoteTask }) {
+    return remotePlan(action.task, this.profile(id, revision, action).connection);
+  }
+
+  executeRemote(id: string, revision: string, action: { caller: string; once: boolean; task: RemoteTask },
+    consent: RemoteConsent, signal: AbortSignal) {
+    return runRemote(action.task, this.profile(id, revision, action), consent, signal);
   }
 
   // A short-lived display is local to one UI process. No seed or code is

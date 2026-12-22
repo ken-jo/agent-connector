@@ -4754,7 +4754,7 @@ export function VaultGuide() {
       <Steps>
         <Steps.Item title="Choose a service" noAnchor>
           Select <strong>Add credential</strong>. Pick an API key, token, SSH login, SSH private key,
-          web account or database. Login profiles are for storage only.
+          web account or database. Web accounts are for storage only.
         </Steps.Item>
         <Steps.Item title="Name the key" noAnchor>
           Pick an alias that you can share, such as <C>work-search</C>. Enter the value only in the masked key field.
@@ -4798,6 +4798,14 @@ export function VaultGuide() {
         appear in <C>vault_search</C>. Locking, revocation or session exit ends that sharing.
         For registration, <C>vault_request_save</C> can suggest public details using <C>prefill</C>.
         Review them locally and enter the secret yourself.
+      </P>
+      <P>
+        For SSH or a supported database, <C>vault_request_access</C> opens the saved
+        destination and exact command or SQL in <strong>Approvals</strong>. Check the
+        SSH host fingerprint or database TLS settings. Each approval allows one{" "}
+        <C>vault_run_action</C> attempt. SSH returns disk usage or a systemd service
+        state. PostgreSQL, MySQL and MariaDB return a connection check, row count
+        or NULL count. The agent never receives raw rows or a shell.
       </P>
       <P>
         For a Brave Search key, <C>vault_request_access</C> asks you to review

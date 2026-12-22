@@ -114,7 +114,7 @@ An optional `prefill` object opens an editable local browser form directly.
 Use the [credential field guide](../packages/agent-vault/README.md#review-a-suggested-credential)
 for SSH passwords or private keys, web accounts and databases. Only suggest
 public details. Enter passwords, keys and passphrases in the local form.
-These login profiles support storage and replacement only.
+SSH and supported databases also offer [one-time checks](../packages/agent-vault/README.md#approve-an-ssh-or-database-check). Web accounts are storage only.
 
 ### Reuse a key across hosts
 
@@ -256,9 +256,13 @@ Vault window can manage the same stored keys but has no current MCP caller.
    the exact query for review. Approve once or deny. Pending and approved
    requests expire five minutes after creation. `vault_run_action` consumes
    one approval, even on failure. Brave receives the query and authentication
-   header. The agent receives result titles and URLs. Generic entries support
-   storage and alias discovery only.
-4. **Review and revoke.** Use **Credentials** to remove a session's visibility,
+   header. The agent receives result titles and URLs.
+4. **Approve a connection.** With a shared SSH or database profile, review the
+   saved destination and exact command or SQL requested via `vault_request_access`.
+   Supply a trusted SSH fingerprint locally or require verified database TLS.
+   Each approval allows one `vault_run_action` attempt. The agent receives disk
+   usage, a service state, connection confirmation or a count.
+5. **Review and revoke.** Use **Credentials** to remove a session's visibility,
    replace a value or delete a local entry. Review **Activity** for decisions
    and outcomes. Local deletion does not cancel a key at its provider.
 

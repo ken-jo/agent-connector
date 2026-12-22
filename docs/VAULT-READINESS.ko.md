@@ -21,6 +21,7 @@ flowchart TB
     user -->|검토| review
     screen -->|"직접 확인 후 서비스에 입력"| user
     core <-->|"승인한 검색 요청과 결과"| provider["Brave Search"]
+    core <-->|"한 번 승인한 읽기 작업"| remote["SSH / PostgreSQL / MySQL / MariaDB"]
     subgraph family["선택 연동"]
         manager["Harness Manager"] -.->|화면 열기| ui
         mmcp["Manager MCP · manager-mcp"]
@@ -29,19 +30,27 @@ flowchart TB
     sdk["Agent Connector SDK"] -.->|호스트에 전용 MCP 등록 지원| host
 ```
 
-공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.5`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
+공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.6`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
 
 ## 같은 키를 다른 호스트에서 쓰는 과정
 
 1. OMP가 `vault_request_save`로 공개 별칭과 서비스를 제안한다. 사용자가 로컬 창에 입력한 값은 OS 저장소에 들어간다. OMP는 `vault_request_status`로 처리 상태를 확인한다. 지원되는 확장에서는 `vault_save_local`로 비공개 입력을 직접 시작할 수도 있다.
 2. 다른 호스트에서 `vault_request_share`에 정확한 별칭만 보낸다. 잠금 상태라면 사용자가 직접 해제한다. 로컬 창에서 한 번 허용, 세션 동안 허용, 거절을 선택한다. 한 번 허용하면 승인 후 첫 `vault_request_status` 응답에 별칭·서비스·임시 ID가 포함된다. 검색 목록에는 남지 않으며 처음 요청한 시점부터 5분 내에 지원 작업을 한 번 요청할 수 있다. 세션 허용 시 해당 항목만 `vault_search`에 표시되며 잠금·철회·MCP 프로세스 종료 시 해제된다. 한 프로세스가 여러 대화를 처리할 수 있다.
-3. Brave Search 항목은 `vault_request_access`로 검색어와 항목을 지정한다. 사용자가 확인하고 승인하면 `vault_run_action`이 요청 ID를 한 번 소비한다. Vault가 키를 지정된 서비스에 보내고, 에이전트에는 검색 결과만 돌려준다. 요청은 생성 후 5분 동안 유효하다. 일반 항목은 저장과 별칭 공유만 지원한다.
+3. Brave Search 항목은 `vault_request_access`로 검색어와 항목을 지정한다. 사용자가 확인하고 승인하면 `vault_run_action`이 요청 ID를 한 번 소비한다. Vault가 키를 지정된 서비스에 보내고, 에이전트에는 검색 결과만 돌려준다. 요청은 생성 후 5분 동안 유효하다. 일반 API 키와 웹 계정은 저장과 별칭 공유만 지원한다.
 
 ## 자격증명 등록
 
 기존 API 키, 개인 액세스 토큰, 액세스 토큰에 SSH 비밀번호, SSH 개인키, 웹 계정, 데이터베이스를 추가했다. [등록 예시와 항목별 규칙](../packages/agent-vault/README.md#review-a-suggested-credential)을 참고한다. 기존 버전은 새 유형을 읽지 못하므로 같은 데이터 디렉터리를 쓰는 클라이언트를 먼저 업데이트한다.
 
-`vault_request_save`의 `prefill`이 있으면 로컬 브라우저에서 제안을 검토하고 수정한다. 도구 인자는 기록될 수 있으므로 공개해도 되는 값만 제안한다. 사용자가 입력한 비밀번호, 개인키, 암호문구와 접속 정보는 OS 보안 저장소에 보관한다. 로컬 인덱스에는 별칭과 유형, 태그, 범위, 만료일 등 관리용 정보가 남는다. 기본값은 비공개다. 별칭을 공유해도 MCP로 접속 정보나 비밀값을 조회할 수 없다. 새 네 유형은 저장과 교체를 지원하며 실제 로그인이나 DB 쿼리를 실행하지 않는다.
+`vault_request_save`의 `prefill`이 있으면 로컬 브라우저에서 제안을 검토하고 수정한다. 도구 인자는 기록될 수 있으므로 공개해도 되는 값만 제안한다. 사용자가 입력한 비밀번호, 개인키, 암호문구와 접속 정보는 OS 보안 저장소에 보관한다. 로컬 인덱스에는 별칭과 유형, 태그, 범위, 만료일 등 관리용 정보가 남는다. 기본값은 비공개다. 별칭을 공유해도 MCP로 접속 정보나 비밀값을 조회할 수 없다.
+
+### SSH와 DB 작업 승인
+
+별칭 공유 후에도 작업마다 `vault_request_access`로 새 승인을 받아야 한다. 사용자가 로컬 창에서 서버와 계정, 실제 명령 또는 SQL을 확인하면 `vault_run_action`은 승인 ID만 받아 한 번 실행한다. 실패해도 승인을 소비한다. 잠금, 권한 회수, 항목 교체 시 진행 중인 연결을 중단하고 결과를 폐기한다.
+
+- SSH는 사용자가 직접 확인한 SHA256 서버 지문을 등록 또는 승인할 때 입력한다. 루트 디스크 용량과 systemd 서비스 상태만 반환한다.
+- PostgreSQL, MySQL, MariaDB는 접속 확인, 행 수, NULL 개수만 반환한다. 원격 연결은 인증서 검증을 요구한다. MySQL과 MariaDB 원격 서버는 DNS 이름으로 등록한다. 127.0.0.1과 ::1에서만 사용자가 해당 요청에 한해 평문 통신을 선택할 수 있다.
+- 임의 명령과 SQL, 접속 대상 변경은 허용하지 않는다. 최소 권한 계정을 사용한다. [지원 동작과 입력 예시](../packages/agent-vault/README.md#approve-an-ssh-or-database-check)를 참고한다.
 
 ## 인증 코드 요청
 
@@ -66,9 +75,10 @@ flowchart TB
 
 | 검증 항목 | 공개 목표 | 후보판에서 확인한 결과 |
 | --- | --- | --- |
-| 저장소, SDK, Vault, Manager, 문서 회귀 | 대상 전부 통과 | 34개 파일 367건 통과. 임시 macOS 키체인 2건 포함 |
+| 저장소, SDK, Vault, Manager, 문서 회귀 | 대상 전부 통과 | 34개 파일 369건 통과. 임시 macOS 키체인 2건 포함 |
 | 잠금 상태 데이터 작업 | 플랫폼별 12/12 차단 | macOS·Windows 각각 12/12, 인증과 저장소 대체 |
-| 브라우저 화면 | 11/11 | Chrome 11/11. 공유 3종 선택, SSH 제안 수정, 유형 변경과 개인키 파일, 첫 조회와 재인증 구분, 320px 화면, QR 등록, 코드 갱신, 취소, 자동 잠금, 잠금 실패, 연결 복구 포함. 합성 API 사용 |
+| 브라우저 화면 | 12/12 | Chrome 12/12. 접속 대상·SQL 승인, 공유 3종 선택, SSH 제안 수정, 유형 변경과 개인키 파일, 첫 조회와 재인증 구분, 320px 화면, QR 등록, 코드 갱신, 취소, 자동 잠금, 잠금 실패, 연결 복구 포함. 합성 API 사용 |
+| 승인 후 접속 | 임시 서버 4종 | SSH 비밀번호·암호화 개인키로 실제 df 실행. PostgreSQL·MySQL·MariaDB에서 각각 3행과 NULL 1건 확인. SSH와 PostgreSQL은 임시 Mac 키체인과 Chrome을 사용하고 기기 인증은 모의 처리. 나머지 두 DB는 모의 보안 저장소 사용. Linux systemd 실기기 확인은 남음 |
 | 로그인 자격증명 | 네 유형 저장·조회·삭제, 에이전트에 원문 반환 0건 | 임시 Mac 키체인과 가상 데이터 4/4. 로컬 Qwen 3.8 Flash Next의 SSH 등록 제안과 요청 접수 확인. 외부 서버에 접속하지 않음 |
 | 인증 코드 | 표준 벡터 일치, MCP에 코드 노출 0건 | 회귀 검사 중 28건 통과. 임시 Mac 키체인과 테스트 계정으로 기기 인증 1회에 잠금 해제와 첫 표시 완료. MCP 상태 응답 확인. Windows 실기기 미검증 |
 | 전용 MCP | 도구 8개, 원문 조회·잠금 해제 도구 0개 | 설치한 양쪽 실행 명령에서 동일한 목록과 잠금 거부 확인. Manager MCP에 Vault 도구 0개 |
@@ -85,6 +95,7 @@ flowchart TB
 - 소스 루트에서 `npm ci`, `npm run typecheck`, `npm run build`, `npm run verify:vault`를 실행한다. 독립 패키지와 통합 패키지 모두 Mac 인증 앱의 Objective-C 소스와 Info.plist를 포함한다. Mac에서 처음 기기 인증을 요청하거나 `agent-vault doctor`를 실행하면 사용자 캐시에 앱을 빌드하고 로컬 서명한다. 빌드된 패키지의 설치 방법은 [독립 패키지 가이드](../packages/agent-vault/README.md)에 있다.
 - 회귀 검사는 `npx vitest run --pool=forks --poolOptions.forks.singleFork=true tests/manager tests/local tests/vault tests/sdk tests/core/secrets.test.ts tests/core/define-connector-secrets.test.ts tests/core/package-secrets.test.ts tests/core/installer-secrets.test.ts tests/core/spawn-secrets.test.ts tests/docs/platform-drift.test.ts tests/docs/hook-event-drift.test.ts tests/docs/readme-facts.test.ts`로 실행한다. macOS에서 심볼릭 링크인 /var를 피하려면 TMPDIR을 /private/tmp로 지정한다.
 - `npm ci --prefix site` 후 `node --test tests/vault/ui.browser.mjs`로 Chrome 화면을 검사한다. `node scripts/verify-vault-hosts.mjs`는 기기에 설치한 호스트 3개, 임시 프로필, 로컬 모의 모델을 사용한다. 실제 모델 추론 결과로 계산하지 않는다.
+- Chrome과 PostgreSQL의 `initdb`, `pg_ctl`이 설치된 Mac에서 `TMPDIR=/private/tmp node --import tsx scripts/verify-vault-remote.mjs`로 임시 SSH·PostgreSQL 서버와 전용 키체인을 사용해 승인, 실행, 재사용 거부를 확인한다. 기기 인증만 모의 처리한다.
 - `node --import tsx scripts/verify-vault-keychain.mjs`는 임시 macOS 키체인에서 가상 키로 저장, 공유, 실행, 교체, 삭제와 인증 코드 요청을 검증한다. 기본 실행은 기기 인증과 외부 응답을 모의 처리한다. `--device`를 붙이면 실제 기기 인증 한 번으로 잠금 해제와 첫 표시를 확인한다. 두 번째 인증 호출이 발생하면 실패로 처리한다.
 - `node scripts/verify-vault-device.mjs approve`는 사용자 본인이 운영체제 인증창에서 승인한 뒤 새 프로세스의 잠금과 기존 프로세스의 1분 후 재잠금을 확인한다. `cancel`은 사용자가 취소하고 `timeout`은 약 1분간 조작하지 않는다. 테스트는 임시 폴더만 사용한다.
 

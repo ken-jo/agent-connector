@@ -1,6 +1,6 @@
 {
   "name": "@ken-jo/agent-vault",
-  "version": "0.1.0-rc.5",
+  "version": "0.1.0-rc.6",
   "description": "A local key vault and dedicated MCP server for user-approved agent actions.",
   "license": "Apache-2.0",
   "author": "KenJo",

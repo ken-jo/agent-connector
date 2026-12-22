@@ -4,7 +4,7 @@ Store API keys, tokens, SSH logins, web accounts and database credentials. Gener
 
 ## Try a local build
 
-From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.5.tgz`. The same archive works across platforms.
+From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.6.tgz`. The same archive works across platforms.
 
 1. Run `agent-vault doctor` to check the native store and device verification without requesting authentication.
 2. Run `agent-vault` to open the local UI. Keep its private link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
@@ -46,7 +46,25 @@ All types accept `tags`, `scopes` and `expiresOn` (YYYY-MM-DD). Only suggest inf
 
 With `prefill`, Vault opens a local browser form. Review or correct the suggestions, then enter the secret there. For an SSH key, choose a file or paste a multiline OpenSSH or PEM key and optionally add its passphrase. **Save privately** leaves sharing off. **Manage → View connection** shows the stored connection fields in the unlocked window. Replacing a credential requires entering its secret again.
 
-Login profiles use `generic` storage only. Vault does not connect to SSH servers, sign in to websites or query databases. Connection details and secret values live in the OS keystore. The local index stores labels, type and lifecycle metadata. Upgrade clients sharing this data directory before saving the first login profile. Older releases cannot read the new types.
+Login profiles use the `generic` provider. Web accounts and unsupported database engines are storage only. Connection details and secret values live in the OS keystore. The local index stores labels, type and lifecycle metadata. Upgrade clients sharing this data directory before saving the first login profile. Older releases cannot read the new types.
+
+## Approve an SSH or database check
+
+1. Ask for a saved alias with `vault_request_share`. Review the alias and caller locally. Get the approved `itemId` using `vault_request_status`.
+2. The agent calls `vault_request_access`, for example with `{"itemId":"…","action":"db-count","table":"invoices"}`. Review the saved host, port, user, database and exact command or SQL in **Approvals**. Deny unexpected requests.
+3. After the status is approved, call `vault_run_action` with only the new `requestId`. The Vault connects directly to the saved target. Each attempt consumes the approval. A session grant still requires review for each operation.
+
+| Action | Extra fields | Result |
+| --- | --- | --- |
+| `ssh-disk` | None | Total, used and available KiB on / |
+| `ssh-service` | `service` without the .service suffix | One systemd service state |
+| `db-check` | None | Connection verified with SELECT 1 |
+| `db-count` | `table` | Row count |
+| `db-nulls` | `table`, `column` | Number of NULL values |
+
+Use a restricted SSH account or a database user with SELECT access only. Check the server's SHA256 host fingerprint with its administrator and enter it locally when saving or approving SSH access. The agent cannot supply the fingerprint, target, shell command or SQL. It receives only the listed result, never raw output or rows.
+
+PostgreSQL, MySQL and MariaDB require verified TLS. For remote MySQL and MariaDB, use a DNS name matching the certificate. Only literal loopback addresses (127.0.0.1 or ::1) offer a per-request option to allow plaintext. Use simple unqualified table and column names. Use public names only, as tool inputs can appear in chat history.
 
 ## Set up an authenticator
 
@@ -62,7 +80,7 @@ The default is six digits every 30 seconds. Supported TOTP URIs can specify six 
 
 Saving never grants visibility. To request a specific entry, call `vault_request_share` with `{"alias":"work-search"}`. The host cannot choose the duration. The initial result is the same for an unknown or private alias. Unlock locally if needed, then check the alias and session.
 
-- **Allow once** returns the alias, service and a temporary `itemId` on the first approved `vault_request_status` check. The alias stays out of `vault_search`. For a supported service, this handle permits one follow-up request within the original five-minute window. A separate review is still required to run a search or show a code.
+- **Allow once** returns the alias, service and a temporary `itemId` on the first approved `vault_request_status` check. The alias stays out of `vault_search`. For a supported service, this handle permits one follow-up request within the original five-minute window. A separate review is still required to run an action or show a code.
 - **Allow for this session** makes only that alias discoverable until the session ends, Vault locks or you revoke it in **Manage**. A session is a running MCP server process and may span multiple chats.
 - **Deny request** returns a denied status. Closing the dialog leaves the request pending until it expires.
 
@@ -70,7 +88,7 @@ The eight tools cannot retrieve a key, read a verification code or unlock the de
 
 Storage-only items cannot authorize network requests. Brave Search is the example integration. Vault sends a search and its credential to the fixed Brave Search endpoint after approval. The host receives result titles and links. Approvals expire five minutes after request creation. Failed attempts also consume approval. Do not include secrets in aliases, tags or queries.
 
-When `agent-vault doctor` reports `tlsVerification: false`, restore certificate verification in the host environment and restart its MCP server. Vault declines outbound actions while Node's TLS certificate checks are disabled. Local storage remains available.
+When `agent-vault doctor` reports `tlsVerification: false`, restore certificate verification in the host environment and restart its MCP server. Vault declines Brave Search requests while Node's TLS certificate checks are disabled. Local storage remains available.
 
 ## Local access and lifecycle
 

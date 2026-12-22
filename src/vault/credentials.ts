@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { validDetails, type KeyDetails } from "./details.js";
 import { VaultError } from "./protection.js";
+import { fingerprintValid } from "./remote.js";
 
 const engines = ["postgresql", "mysql", "mariadb", "sqlserver", "mongodb", "redis", "oracle", "other"];
 const text = (maxLength: number) => ({ type: "string", maxLength, minLength: 1 });
@@ -35,6 +36,8 @@ function connection(kind: string, data: unknown, partial: boolean) {
   const allowed = isLogin(kind) ? fields[kind] : [];
   if (!partial && allowed.some(k => !Object.hasOwn(data, k))) invalid();
   for (const [key, v] of Object.entries(data)) {
+    // The trust anchor may only be supplied in the private local editor.
+    if (!partial && key === "fingerprint" && (kind === "ssh-key" || kind === "ssh-login") && fingerprintValid(v)) continue;
     if (!allowed.includes(key)) invalid();
     if (key === "port") {
       if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 65535) invalid();

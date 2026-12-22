@@ -121,19 +121,19 @@ it("binds approval to a query, one session, one operation and the current key", 
   store.grant(item.id,a.caller);
   const access = () => invoke(a,"vault_request_access",{itemId:item.id,query:"topic"});
   const first = await access();
-  await expect(invoke(a,"vault_run_action",first)).rejects.toThrow();
+  await expect(invoke(a,"vault_run_action",{ requestId: first.requestId })).rejects.toThrow();
   a.decide(first.requestId,true);
-  await expect(invoke(b,"vault_run_action",first)).rejects.toThrow();
+  await expect(invoke(b,"vault_run_action",{ requestId: first.requestId })).rejects.toThrow();
   expect(send).not.toHaveBeenCalled();
-  const result = await invoke(a,"vault_run_action",first);
+  const result = await invoke(a,"vault_run_action",{ requestId: first.requestId });
   expect(result.results).toEqual([{title:"Example",url:"https://example.org"}]);
   expect(send.mock.calls[0]![0]).toBe("https://api.search.brave.com/res/v1/web/search");
   expect(JSON.parse(send.mock.calls[0]![1]!.body as string).q).toBe("topic");
-  await expect(invoke(a,"vault_run_action",first)).rejects.toThrow();
+  await expect(invoke(a,"vault_run_action",{ requestId: first.requestId })).rejects.toThrow();
   const rotated = await access();
   a.decide(rotated.requestId,true);
   store.rotate(item.id,value+"2");
-  await expect(invoke(a,"vault_run_action",rotated)).rejects.toThrow();
+  await expect(invoke(a,"vault_run_action",{ requestId: rotated.requestId })).rejects.toThrow();
   const late = await access();
   now += 301000;
   expect(await invoke(a,"vault_request_status",late)).toEqual({state:"expired"});
@@ -225,8 +225,8 @@ it("isolates an OMP terminal save from each new MCP session until explicitly sha
   expect(await invoke(second, "vault_search", {})).toEqual([]);
   const request = await invoke(first, "vault_request_access", { itemId: id, query: "example" });
   first.decide(request.requestId, true);
-  expect(await invoke(first, "vault_run_action", request)).toEqual({ results: [] });
-  await expect(invoke(first, "vault_run_action", request)).rejects.toThrow();
+  expect(await invoke(first, "vault_run_action", { requestId: request.requestId })).toEqual({ results: [] });
+  await expect(invoke(first, "vault_run_action", { requestId: request.requestId })).rejects.toThrow();
   expect(send).toHaveBeenCalledOnce();
   first.close();
   second.close();
@@ -293,9 +293,9 @@ it("invalidates a one-use MCP approval across lock and reauthentication", async 
   agent.decide(pending.requestId, true);
   const second = new VaultStore(root, { platform: "win32" });
   second.lockAll();
-  await expect(invoke(agent, "vault_run_action", pending)).rejects.toThrow("Vault locked");
+  await expect(invoke(agent, "vault_run_action", { requestId: pending.requestId })).rejects.toThrow("Vault locked");
   await guarded.protection.unlock();
-  await expect(invoke(agent, "vault_run_action", pending)).rejects.toThrow("invalid-request");
+  await expect(invoke(agent, "vault_run_action", { requestId: pending.requestId })).rejects.toThrow("invalid-request");
   expect(await invoke(agent,"vault_search",{})).toEqual([]);
   expect(send).not.toHaveBeenCalled();
   guarded.lockAll();
@@ -358,10 +358,10 @@ it("discloses a one-time reference only after a local decision and binds it to o
   const access = await invoke(a, "vault_request_access", use);
   await expect(invoke(a, "vault_request_access", use)).rejects.toThrow();
   expect(a.pending()[0]?.available).toBe(true);
-  await expect(invoke(a, "vault_run_action", access)).rejects.toThrow();
+  await expect(invoke(a, "vault_run_action", { requestId: access.requestId })).rejects.toThrow();
   a.decide(access.requestId, true);
-  expect(await invoke(a, "vault_run_action", access)).toEqual({ results: [] });
-  await expect(invoke(a, "vault_run_action", access)).rejects.toThrow();
+  expect(await invoke(a, "vault_run_action", { requestId: access.requestId })).toEqual({ results: [] });
+  await expect(invoke(a, "vault_run_action", { requestId: access.requestId })).rejects.toThrow();
   expect(send).toHaveBeenCalledOnce();
   expect(store.list()[0]!.grants).toEqual([]);
 });
@@ -416,4 +416,77 @@ it("queues share requests while locked without revealing existence and clears se
     guarded.protection.close();
     vi.useRealTimers();
   }
+});
+
+it("binds a reviewed database operation to its stored target without disclosing it or accepting overrides", async () => {
+  const item = store.create("Reports", "generic", {
+    connection: { engine: "postgresql", database: "reports", host: "db.example.test", port: 5432, username: "reader" },
+    password: value,
+  }, { kind: "database", tags: [], scopes: [] });
+  app = await startLocal({ mode: "vault-mcp", store, open: async () => {} });
+  const agent = app.requests!;
+  const api = client(app.url);
+  store.grant(item.id, agent.caller);
+  const execute = vi.spyOn(store, "executeRemote").mockResolvedValue({ count: 4 });
+  const args = { itemId: item.id, action: "db-nulls", table: "invoices", column: "due" };
+  for (const extra of [{ host: "other" }, { localPlaintext: true }, { sql: "select 1" }, { column: "a b" },
+    { table: "a.b" }, { table: "a;" }, { query: "bad" }, { password: value }]) {
+    await expect(invoke(agent, "vault_request_access", { ...args, ...extra })).rejects.toThrow();
+  }
+  const pending = await invoke(agent, "vault_request_access", args);
+  expect(Object.keys(pending).sort()).toEqual(["expiresAt", "requestId", "state"]);
+  const ticket = { requestId: pending.requestId };
+  const { plan } = (await api("vault/review-action", ticket)).data;
+  expect(plan).toMatchObject({ command: 'SELECT COUNT(*) AS total FROM "invoices" WHERE "due" IS NULL',
+    host: "db.example.test", username: "reader", database: "reports" });
+  await expect(invoke(agent, "vault_run_action", ticket)).rejects.toThrow();
+  expect((await api("vault/approve", { ...ticket, localPlaintext: true })).status).toBe(400);
+  expect(execute).not.toHaveBeenCalled();
+  expect((await api("vault/approve", ticket)).status).toBe(200);
+  await expect(invoke(agent, "vault_run_action", { ...ticket, table: "different" })).rejects.toThrow();
+  const [a,b] = await Promise.allSettled([invoke(agent, "vault_run_action", ticket), invoke(agent, "vault_run_action", ticket)]);
+  expect(a).toEqual({ status: "fulfilled", value: { count: 4 } });
+  expect(b.status).toBe("rejected");
+  expect(execute).toHaveBeenCalledOnce();
+  expect(execute.mock.calls[0]?.[2].task).toEqual({ action: args.action, column: args.column, table: args.table });
+  expect(JSON.stringify(store.activity())).not.toContain("invoices");
+});
+
+it("requires a local SSH host pin and rejects substitutions, stale approvals and cancelled actions", async () => {
+  const fields = { connection: { host: "demo.test", port: 22, username: "example" }, password: value };
+  const item = store.create("Server", "generic", fields, { kind: "ssh-login", tags: [], scopes: [] });
+  const agent = new VaultRequests(store, async () => {});
+  store.grant(item.id, agent.caller);
+  const execute = vi.spyOn(store, "executeRemote").mockRejectedValue(new Error(value));
+  const fingerprint = "SHA256:" + "A".repeat(43);
+  const args = { itemId: item.id, action: "ssh-service", service: "worker" };
+  for (const extra of [{ fingerprint }, { service: "-foo" }, { service: "x;id" }, { service: "x y" }, { command: "other" }]) {
+    await expect(invoke(agent, "vault_request_access", { ...args, ...extra })).rejects.toThrow();
+  }
+  await expect(invoke(agent, "vault_request_access", { itemId: item.id, action: "db-check" })).rejects.toThrow();
+  await expect(invoke(agent, "vault_request_save", { alias: "other", provider: "generic",
+    prefill: { kind: "ssh-login", fingerprint } })).rejects.toThrow();
+  const get = async () => {
+    const { requestId } = await invoke(agent, "vault_request_access", args);
+    expect(agent.reviewRemote(requestId).command).toBe("systemctl is-active -- worker.service");
+    expect(() => agent.decide(requestId, true)).toThrow();
+    agent.decide(requestId, true, { fingerprint });
+    return { requestId };
+  };
+  const denied = await invoke(agent, "vault_request_access", args);
+  agent.decide(denied.requestId, false);
+  await expect(invoke(agent, "vault_run_action", { requestId: denied.requestId })).rejects.toThrow();
+  const first = await get();
+  store.rotate(item.id, fields, undefined, store.list()[0]!.updatedAt);
+  await expect(invoke(agent, "vault_run_action", first)).rejects.toThrow();
+  const cancelled = await get();
+  await expect(agent.tools().find(t => t.name === "vault_run_action")!.run(cancelled, { signal: AbortSignal.abort() })).rejects.toThrow();
+  expect(execute).not.toHaveBeenCalled();
+  const last = await get();
+  const failure = await invoke(agent, "vault_run_action", last).catch(e => String(e));
+  expect(failure).toContain("Action could not complete");
+  expect(failure).not.toContain(value);
+  await expect(invoke(agent, "vault_run_action", last)).rejects.toThrow();
+  expect(execute).toHaveBeenCalledOnce();
+  agent.close();
 });

@@ -67,6 +67,10 @@ function checkMcp(version, bin, ...args) {
     "vault_run_action", "vault_search",
   ]);
   const authentication = list.tools.find(t => t.name === "vault_request_authentication");
+  const access = list.tools.find(t => t.name === "vault_request_access").inputSchema;
+  assert.deepEqual(access.properties.action.enum, ["ssh-disk", "ssh-service", "db-check", "db-count", "db-nulls"]);
+  assert.deepEqual(Object.keys(access.properties).sort(), ["action", "column", "itemId", "query", "service", "table"]);
+  assert.equal(access.additionalProperties, false);
   const sharing = list.tools.find(t => t.name === "vault_request_share").inputSchema;
   assert.deepEqual(Object.keys(sharing.properties), ["alias"]);
   assert.equal(sharing.additionalProperties, false);

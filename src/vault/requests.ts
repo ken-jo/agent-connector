@@ -6,6 +6,7 @@ import { McpError, type McpTool } from "../sdk/stdio.js";
 import { isProvider, operationFor, providerIds, providerLabel, runSearch } from "./providers.js";
 import { VaultError, type VaultStore, type VaultItem } from "./store.js";
 import { prefillSchema, validatePrefill } from "./credentials.js";
+import { consentFor, matchesKind, parseTask, remoteActions, type RemoteConsent, type RemoteTask } from "./remote.js";
 
 type Body = Record<string, unknown>;
 type State = "pending" | "saved" | "approved" | "denied" | "expired" | "used" | "failed" | "shown" | "shared";
@@ -24,6 +25,8 @@ interface Request {
   prefill?: Body;
   duration?: "once" | "session";
   delivered?: boolean;
+  task?: RemoteTask;
+  consent?: RemoteConsent;
 }
 
 function field(value: unknown, max = 96): string {
@@ -85,7 +88,7 @@ export class VaultRequests {
             itemId: item?.id, updatedAt: item?.updatedAt, available: !!item && !item.grants.includes(this.caller),
             operation: undefined };
         }
-        return { ...r, available: r.kind === "save" || !!this.current(r),
+        return { ...r, task: r.task && { ...r.task }, available: r.kind === "save" || !!this.current(r),
           operation: r.kind === "access" ? operationFor(r.provider) : undefined };
       });
   }
@@ -115,15 +118,16 @@ export class VaultRequests {
       itemId: req.duration === "once" ? req.id : item.id };
   }
 
-  private followUp(id: unknown, kind: "access" | "authentication", query?: string) {
+  private followUp(id: unknown, kind: "access" | "authentication", query?: string, task?: RemoteTask) {
     this.expire();
     const ticket = this.entries.get(field(id));
     const once = ticket?.kind === "share" && ticket.duration === "once" && ticket.state === "shared" && ticket.delivered;
     const item = once ? this.current(ticket) : this.store.search(this.caller, "", true).find(v => v.id === id);
-    if (!item || (kind === "access" ? !operationFor(item.provider) :
+    if (!item || (task ? !matchesKind(task, this.store.list().find(row => row.id === item.id)?.details?.kind)
+      : kind === "access" ? !operationFor(item.provider) :
       item.provider !== "totp" || !this.store.protection.status().method)) throw new VaultError("not-available");
     if (once) ticket.state = "used"; // reserve before any asynchronous window launch
-    return this.request({ kind, alias: item.alias, provider: item.provider, query, itemId: item.id,
+    return this.request({ kind, alias: item.alias, provider: item.provider, query, task, itemId: item.id,
       updatedAt: item.updatedAt, duration: once ? "once" : "session" }, once ? ticket.expiresAt : undefined);
   }
 
@@ -134,7 +138,7 @@ export class VaultRequests {
     return req;
   }
 
-  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill" | "duration">,
+  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill" | "duration" | "task">,
     expiresAt = this.now() + 300_000) {
     this.expire();
     if ([...this.entries.values()].filter(r => r.state === "pending").length >= 5 || this.entries.size >= 100) throw new McpError("Request limit reached.");
@@ -175,7 +179,7 @@ export class VaultRequests {
 
   private shared(approval: Request) {
     const item = this.current(approval);
-    if (!item || !operationFor(item.provider)) {
+    if (!item || (!approval.task && !operationFor(item.provider))) {
       throw new VaultError("not-available");
     }
     return item;
@@ -189,11 +193,19 @@ export class VaultRequests {
     delete req.prefill;
   }
 
-  decide(id: unknown, allow: boolean) {
+  reviewRemote(id: unknown) {
+    const req = this.get(id, "pending");
+    if (req.kind !== "access" || !req.task || !req.itemId || !req.updatedAt) throw new VaultError("invalid-request");
+    this.shared(req);
+    return this.store.planRemote(req.itemId, req.updatedAt, { caller: this.caller, once: req.duration === "once", task: req.task });
+  }
+
+  decide(id: unknown, allow: boolean, body: Body = {}) {
     const req = this.get(id, "pending");
     if (allow) {
       if (req.kind !== "access") throw new VaultError("invalid-request");
       this.shared(req);
+      if (req.task) req.consent = consentFor(this.reviewRemote(id), body);
     }
     const state = allow ? "approved" : "denied";
     this.store.record(state, req.itemId ?? "", this.caller);
@@ -221,20 +233,39 @@ export class VaultRequests {
 
   private async runAction(id: unknown, cancelled?: AbortSignal) {
     const req = this.get(id, "approved");
-    if (req.kind !== "access" || !req.query || !req.itemId || !req.updatedAt) throw new VaultError("invalid-request");
+    if (req.kind !== "access" || !(req.query || (req.task && req.consent)) || !req.itemId || !req.updatedAt) {
+      throw new VaultError("invalid-request");
+    }
     req.state = "used"; // consume before async I/O, even when the provider fails
     try {
       const item = this.shared(req);
       const signals = [this.store.protection.requireOpen(), this.stop.signal];
       if (cancelled) signals.push(cancelled);
+      const controller = new AbortController();
+      signals.push(controller.signal, AbortSignal.timeout(Math.max(1, Math.min(req.expiresAt - this.now(), 15_000))));
       const signal = AbortSignal.any(signals);
       signal.throwIfAborted();
+      if (req.task && req.consent) {
+        if (this.now() >= req.expiresAt) throw new VaultError("invalid-request");
+        // Other Vault processes can lock, replace or revoke during network I/O.
+        const watch = setInterval(() => {
+          try { if (!this.current(req)) controller.abort(); } catch { controller.abort(); }
+        }, 250);
+        try {
+          const result = await this.store.executeRemote(item.id, req.updatedAt,
+            { caller: this.caller, once: req.duration === "once", task: req.task }, req.consent, signal);
+          this.shared(req);
+          if (signal.aborted || this.now() >= req.expiresAt) throw new VaultError("invalid-request");
+          this.store.record("success", item.id, this.caller);
+          return result;
+        } finally { clearInterval(watch); }
+      }
       // A host can inherit development-only Node settings. Never send a
       // credential through the default transport with TLS verification off.
       if (!this.send && process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
         throw new VaultError("tls-verification-required");
       }
-      const query = req.query;
+      const query = req.query!;
       const answer = await this.store.withSecret(item.id, key => {
         if (this.now() >= req.expiresAt) throw new VaultError("invalid-request");
         return runSearch(req.provider, query, key, this.send ?? fetch, signal);
@@ -288,12 +319,12 @@ export class VaultRequests {
         },
       },
       {
-        name: "vault_request_status", description: "Check this session's request. An approved share returns an itemId once. A one-time handle allows one follow-up request for a supported operation. Generic credentials are storage only.",
+        name: "vault_request_status", description: "Check this session's request. An approved share returns an itemId once. A one-time handle allows one follow-up request for a supported operation.",
         inputSchema: schema({ requestId: str }, ["requestId"]),
         run: args => this.status(args.requestId),
       },
       {
-        name: "vault_search", description: "Find aliases allowed for this session. For a private alias use vault_request_share. One-time shares are never listed. Generic credentials are storage only.",
+        name: "vault_search", description: "Find aliases allowed for this session. For a private alias use vault_request_share. One-time shares are never listed.",
         annotations: { readOnlyHint: true },
         inputSchema: schema({ query: str }),
         run: args => this.store.search(this.caller, (args.query ?? "") as string).map(({id,alias,provider}) => ({id,alias,provider})),
@@ -305,14 +336,22 @@ export class VaultRequests {
         run: args => this.followUp(args.itemId, "authentication"),
       },
       {
-        name: "vault_request_access", description: "Request one web search with a shared search key for the exact query shown to the user. No private data in query.",
-        inputSchema: schema({ itemId: str, query: str }, ["itemId", "query"]),
-        run: args => this.followUp(args.itemId, "access", field(args.query, 400)),
+        name: "vault_request_access", description: "Request one locally reviewed action. SSH: ssh-disk for /, ssh-service with service name (no .service suffix). PostgreSQL, MySQL, MariaDB: db-check, db-count with table, db-nulls with table and column. For Brave Search send only itemId and query. Never send commands, SQL, targets or secrets. Wait for approved before vault_run_action.",
+        inputSchema: schema({ itemId: str, query: str, action: { type: "string", enum: [...remoteActions] },
+          table: str, column: str, service: str }, ["itemId"]),
+        run: args => {
+          if (args.action !== undefined) return this.followUp(args.itemId, "access", undefined, parseTask(args));
+          if (Object.keys(args).some(k => k !== "itemId" && k !== "query")) throw new VaultError("invalid-input");
+          return this.followUp(args.itemId, "access", field(args.query, 400));
+        },
       },
       {
-        name: "vault_run_action", description: "Run one previously approved search once. Only the approval ID is accepted.",
+        name: "vault_run_action", description: "Run one previously approved action once. Only the approval ID is accepted.",
         inputSchema: schema({ requestId: str }, ["requestId"]),
-        run: (args, context) => this.runAction(args.requestId, context?.signal),
+        run: (args, context) => {
+          if (Object.keys(args).some(k => k !== "requestId")) throw new VaultError("invalid-input");
+          return this.runAction(args.requestId, context?.signal);
+        },
       },
     ];
     return tools.map(tool => {
@@ -356,10 +395,13 @@ export function editVault(store: VaultStore, requests: VaultRequests | undefined
       break;
     case "revoke": store.revoke(id(), field(body.caller)); break;
     case "clear": store.clearActivity(); break;
+    case "review-action":
+      if (!requests) throw new VaultError("invalid-request");
+      return { ok: true, plan: requests.reviewRemote(body.requestId) };
     case "approve":
     case "deny":
       if (!requests) throw new VaultError("invalid-request");
-      requests.decide(body.requestId, verb === "approve");
+      requests.decide(body.requestId, verb === "approve", body);
       break;
     default: throw new VaultError("invalid-request");
   }

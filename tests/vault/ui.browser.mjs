@@ -357,3 +357,32 @@ test("a share request opens a private decision for one alias, with no implicit p
     assert.deepEqual(body, duration ? { requestId: "req", id: item.id, revision: item.updatedAt, duration } : { requestId: "req" });
   }
 });
+
+test("database approval shows the saved destination and exact SQL, submitting only the ticket", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+  const item = vault.items[0];
+  Object.assign(item, { alias: "Reports", provider: "generic", kind: "database" });
+  vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: item.provider, itemId: item.id,
+    updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000,
+    task: { action: "db-count", table: "sample" } }];
+  const plan = { protocol: "database", engine: "postgresql", host: "db.example.test", port: 5432, username: "reader",
+    database: "reports", command: 'SELECT COUNT(*) AS total FROM "sample"', local: false };
+  await page.route("**/api/vault/review-action", route => route.fulfill({ json: { ok: true, plan } }));
+  let body;
+  await page.route("**/api/vault/approve", route => {
+    body = route.request().postDataJSON();
+    vault.requests = [];
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  const modal = page.getByRole("dialog");
+  assert.equal(await modal.locator("pre.request-note").textContent(), plan.command);
+  assert.match(await modal.textContent(), /db\.example\.test/);
+  assert.match(await modal.textContent(), /Verified TLS required/);
+  assert.equal(await modal.locator("input").count(), 0);
+  assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.equal(body, undefined);
+  await modal.getByRole("button", { name: "Allow once" }).click();
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(body, { requestId: "req" });
+});

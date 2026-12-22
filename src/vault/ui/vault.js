@@ -17,7 +17,9 @@ const views = {
   approvals: ["Approvals", "Review requests to save credentials, share aliases or allow an action."],
   activity: ["Activity", "Review local key changes, sharing decisions and action results."],
 };
-const services = { totp: "Authenticator", generic: "Storage only", "brave-search": "Brave Search" };
+const services = { totp: "Authenticator", generic: "Local credential", "brave-search": "Brave Search" };
+const tasks = { "ssh-disk": "Check root disk usage", "ssh-service": "Check service status",
+  "db-check": "Check database connection", "db-count": "Count rows", "db-nulls": "Count missing values" };
 const backends = {
   keychain: "macOS Keychain",
   "secret-service": "Linux Secret Service",
@@ -34,6 +36,7 @@ const errors = new Map(Object.entries({
   "invalid-credential": "Check the connection fields and credential format. Use a bare host or a sign-in URL without embedded credentials, query or fragment.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
   "invalid-input": "Check the alias and service, then try again.",
+  "invalid-operation": "Check the SSH fingerprint or database engine. Remote databases require verified TLS.",
   "access-changed": "Access has changed. Start a new request.",
   "not-available": "This key or its grant has changed. Start a new request.",
   "invalid-item": "Enter a short, unique alias and choose a service.",
@@ -200,7 +203,7 @@ function renderRequests() {
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (req.kind === "share" ? "Share alias" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : req.operation?.label || "Web search") + " · " + req.alias),
+      group("", node("h3", (req.kind === "share" ? "Share alias" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : tasks[req.task?.action] || req.operation?.label || "Web search") + " · " + req.alias),
         node("small", (services[req.provider] || "Unavailable") + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
@@ -445,7 +448,7 @@ async function refresh() {
       : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a credential.");
     $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
     if (changed) render();
-    if (firstLoad && tab() === "approvals" && data.requests.length === 1 && data.requests[0].kind === "share") {
+    if (firstLoad && tab() === "approvals" && data.requests.length === 1 && (data.requests[0].kind === "share" || data.requests[0].task)) {
       review(data.requests[0]);
     } else if (returning) $("main").focus();
   } catch {
@@ -594,6 +597,14 @@ function credentialFields(kind, draft) {
     if (kind === "database") add("database", "Database name");
   }
   if (loginKind(kind)) add("username", "Username");
+  if (kind === "ssh-login" || kind === "ssh-key") {
+    const pin = add("fingerprint", "SSH host fingerprint · optional", "text", 50);
+    pin.required = false;
+    pin.placeholder = "SHA256:…";
+    pin.pattern = "SHA256:[A-Za-z0-9+\\/]{43}";
+    box.append(node("small", "Use a fingerprint from your server administrator. If blank, enter it when approving a task."));
+  }
+  if (kind === "database") box.append(node("small", "Read-only checks support PostgreSQL, MySQL and MariaDB. Other engines are storage only."));
   const ssh = kind === "ssh-key";
   const secret = entry("password", "", loginKind(kind) ? 2048 : 8192);
   secret.className = "key-entry";
@@ -631,6 +642,7 @@ function credentialFields(kind, draft) {
   box.append(node("small", "Saved in " + storage() + ". Agents cannot read these fields."));
   return { box, read() {
     const connection = Object.fromEntries(Object.entries(connections).map(([k, el]) => [k, k === "port" ? Number(el.value) : el.value.trim()]));
+    if (!connection.fingerprint) delete connection.fingerprint;
     const value = ssh ? { connection, privateKey, passphrase: passphrase.value || undefined }
       : loginKind(kind) ? { connection, password: secret.value } : secret.value;
     privateKey = secret.value = passphrase.value = "";
@@ -694,7 +706,7 @@ async function viewConnection(item) {
     if (!dialog.open || before !== revision || !state || owner !== fields.firstChild) return;
     if (response.status === 423) return showLock(state);
     if (!response.ok) throw new Error();
-    const labels = { engine: "Database type", host: "Host", port: "Port", username: "Username", url: "Sign-in URL", database: "Database" };
+    const labels = { engine: "Database type", host: "Host", port: "Port", username: "Username", url: "Sign-in URL", database: "Database", fingerprint: "Host fingerprint" };
     const values = Object.fromEntries(Object.entries(data.connection).map(([k, v]) => [labels[k], String(v)]));
     openDialog("Connection details", "Replace credential", () => keyDialog(item, null, data.connection),
       [pairs({ Alias: item.alias, ...values }), node("small", "Only visible here. Replace the credential to change these fields.")], { cancel: "Done" });
@@ -955,8 +967,7 @@ function reviewShare(req) {
   const content = [pairs({ Alias: req.alias, Service: services[req.provider] || "Unavailable", Session: req.caller })];
   if (active) {
     content.push(node("p", "Only the alias, service and a reference are shared. Secrets and connection details stay private."),
-      node("p", req.provider === "generic" ? "Allow once returns this reference once. This item is storage only." :
-        "Allow once permits one follow-up request before expiry. Actions and verification codes still require your review."),
+      node("p", "Allow once permits one supported follow-up request before expiry. Actions and verification codes still require your review."),
       button("Allow for this session", () => allow("session")),
       node("small", "This session can find the alias until Vault locks, you revoke access or the session ends."));
   } else {
@@ -965,7 +976,51 @@ function reviewShare(req) {
   content.push(denyButton(req));
   openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id });
 }
+async function reviewRemote(req) {
+  const title = tasks[req.task.action];
+  const before = revision;
+  const content = [pairs({ Alias: req.alias, Session: req.caller })];
+  openDialog(title, "", null, [...content, node("p", "Checking saved destination…"), denyButton(req)], { requestId: req.id });
+  const current = () => dialog.open && pendingId === req.id && state && before === revision;
+  try {
+    if (!req.available || req.caller !== state.caller) throw new Error();
+    const response = await localFetch("/api/vault/review-action", {
+      method: "POST", body: JSON.stringify({ requestId: req.id }), signal: AbortSignal.timeout(10000),
+    });
+    const { plan } = await response.json();
+    if (!current()) return;
+    if (response.status === 423) return showLock(state);
+    if (!response.ok || !plan || !state.requests.some(r => r.id === req.id && r.available)) throw new Error();
+    const ssh = plan.protocol === "ssh";
+    content.push(pairs({ Protocol: ssh ? "SSH" : plan.engine, Host: plan.host, Port: plan.port, Username: plan.username,
+      ...(ssh ? {} : { Database: plan.database }) }), node("h3", ssh ? "Exact command" : "Exact SQL"),
+      node("pre", plan.command, "request-note"), node("p", "One connection. Only the requested status or numbers return to the agent."));
+    let pin, local;
+    if (ssh && plan.fingerprint) content.push(pairs({ "Host fingerprint": plan.fingerprint }));
+    else if (ssh) {
+      pin = entry("text", "", 50);
+      pin.required = true;
+      pin.pattern = "SHA256:[A-Za-z0-9+\\/]{43}";
+      pin.placeholder = "SHA256:…";
+      content.push(labeled("Trusted SSH host fingerprint", pin, "Verify with your server administrator. Used only for this connection."));
+    } else if (plan.local) {
+      local = entry("checkbox");
+      const label = node("label", null, "check");
+      label.append(local, node("span", "Allow this loopback connection without TLS. Leave unchecked to require verified TLS."));
+      content.push(label);
+    } else content.push(node("small", "Verified TLS required. No unencrypted fallback."));
+    content.push(denyButton(req));
+    openDialog(title, "Allow once", () => change("approve", {
+      requestId: req.id, fingerprint: pin?.value, localPlaintext: local?.checked,
+    }, "Approved one action."), content, { requestId: req.id });
+  } catch {
+    if (current()) openDialog(title, "", null, [...content,
+      node("p", "Cannot review this target. Check the saved connection, supported engine and access.", "warning"),
+      denyButton(req)], { requestId: req.id });
+  }
+}
 function review(req) {
+  if (req.kind === "access" && req.task) return reviewRemote(req);
   if (req.kind === "share") return reviewShare(req);
   if (req.kind === "authentication") return reviewCode(state.items.find(item => item.id === req.itemId), req);
   if (req.kind === "save" && state.status.available) return keyDialog(null, req);
