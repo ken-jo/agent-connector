@@ -7,6 +7,14 @@ import { VaultStore } from "../../src/vault/store.js";
 import { startLocalHttp } from "../../src/local/http.js";
 import type { DeviceCheck } from "../../src/vault/device-auth.js";
 
+// The simulated macOS keychain below replaces execution. Simulate the matching
+// availability probe too, even when this test runs on a Linux or Windows host.
+vi.mock("node:fs", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, existsSync: (path: import("node:fs").PathLike) =>
+    path === "/usr/bin/security" || fs.existsSync(path) };
+});
+
 // Public RFC 6238 Appendix B fixtures. No device prompt or service traffic.
 const key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 const uri = "otpauth://totp/Example:demo?secret=" + key + "&issuer=Example";
