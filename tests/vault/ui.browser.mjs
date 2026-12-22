@@ -416,3 +416,32 @@ test("database approval shows the saved destination and exact SQL, submitting on
   await modal.waitFor({ state: "hidden" });
   assert.deepEqual(body, { requestId: "req" });
 });
+
+test("a stray Enter never approves a loopback database request", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals" });
+  const item = vault.items[0];
+  Object.assign(item, { provider: "generic", kind: "database" });
+  vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: item.provider, itemId: item.id,
+    updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000,
+    task: { action: "db-check" } }];
+  const plan = { protocol: "database", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "reader",
+    database: "reports", command: "SELECT 1 AS total", local: true };
+  await page.route("**/api/vault/review-action", route => route.fulfill({ json: { ok: true, plan } }));
+  const bodies = [];
+  await page.route("**/api/vault/approve", route => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  const modal = page.getByRole("dialog");
+  await modal.locator("input[type=checkbox]").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "cancel");
+  await page.keyboard.press("Enter");
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(bodies, []);
+  await page.getByRole("button", { name: "Review" }).click();
+  await modal.locator("input[type=checkbox]").check();
+  await modal.getByRole("button", { name: "Allow once" }).click();
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(bodies, [{ requestId: "req", localPlaintext: true }]);
+});

@@ -514,7 +514,9 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   submit.className = danger ? "danger" : "primary";
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-  const focus = fields.querySelector("input:not(:disabled)") || $("cancel");
+  // Enter in a checkbox submits the form. This dialog can open while the user
+  // is typing elsewhere, so an option must never take the initial focus.
+  const focus = fields.querySelector("input:not(:disabled, [type=checkbox])") || $("cancel");
   focus.focus();
 }
 const kinds = {
