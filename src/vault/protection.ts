@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { authenticateDevice, deviceMethod, type DeviceCheck } from "./device-auth.js";
 
 export class VaultError extends Error {
@@ -24,6 +25,7 @@ export class VaultProtection {
   private monotonicDeadline = 0;
   private timer?: NodeJS.Timeout;
   private prompt?: AbortController;
+  private firstDisplay?: { token: string; until: number; monotonicUntil: number };
   private lifetime = new AbortController();
   private closed = false;
 
@@ -38,6 +40,7 @@ export class VaultProtection {
   invalidate() {
     clearTimeout(this.timer);
     this.deadline = 0;
+    this.firstDisplay = undefined;
     this.prompt?.abort();
     this.lifetime.abort();
     this.lifetime = new AbortController();
@@ -83,10 +86,29 @@ export class VaultProtection {
     return this.authenticate("unlock", signal);
   }
 
-  // A code reveal needs fresh verification and cannot renew the unlock timer.
-  async confirm(signal: AbortSignal, alias: string) {
+  // Only a real unlock in the private UI can cover one subsequent display.
+  // Never expose this value through polling, a terminal unlock or MCP.
+  async unlockForUI(signal: AbortSignal) {
+    if (!this.status().locked) return;
+    const scope = this.lifetime.signal;
+    await this.unlock(signal);
+    if (signal.aborted || scope !== this.requireOpen()) throw new VaultError("verification-cancelled");
+    const token = randomUUID();
+    const until = Math.min(this.deadline, Date.now() + 60_000);
+    this.firstDisplay = { token, until, monotonicUntil: performance.now() + 60_000 };
+    return { token, until };
+  }
+
+  async confirm(signal: AbortSignal, alias: string, unlockToken?: string) {
     const scope = this.requireOpen();
     if (!this.method) throw new VaultError("verification-unavailable");
+    if (signal.aborted) throw new VaultError("verification-cancelled");
+    if (this.prompt) throw new VaultError("busy");
+    const first = this.firstDisplay;
+    // Consume before yielding. A second tab or a replay needs its own check.
+    this.firstDisplay = undefined;
+    if (first && first.token === unlockToken && Date.now() < first.until &&
+        performance.now() < first.monotonicUntil) return scope;
     await this.authenticate("confirm", signal, alias);
     if (signal.aborted || scope !== this.requireOpen()) throw new VaultError("verification-cancelled");
     return scope;

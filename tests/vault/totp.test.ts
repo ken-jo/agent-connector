@@ -159,3 +159,58 @@ it("keeps authentication bound to its requesting session and five-minute window"
     expect(lookup).not.toHaveBeenCalled();
   } finally { other.close(); }
 });
+
+async function privateUnlock() {
+  store.lockAll();
+  verify.mockClear();
+  const { firstDisplay, protection } = await post("unlock", {});
+  expect(firstDisplay.token).toEqual(expect.any(String));
+  expect(firstDisplay.until).toBeLessThanOrEqual(Date.now() + 60_000);
+  expect(firstDisplay.until).toBeLessThanOrEqual(protection.expiresAt);
+  expect(verify).toHaveBeenCalledTimes(1);
+  return firstDisplay;
+}
+
+it("uses one UI unlock for one reviewed MCP display without extending the deadline", async () => {
+  const first = await privateUnlock();
+  const { id, requestId } = await request();
+  const before = store.protection.status().expiresAt;
+  expect((await post("unlock", {})).firstDisplay).toBeUndefined();
+  expect(lookup).not.toHaveBeenCalled();
+  const view = await post("show-code", { requestId, unlockToken: first.token });
+  expect(view.code).toMatch(/^\d{6}$/);
+  expect(verify).toHaveBeenCalledTimes(1);
+  expect(store.protection.status().expiresAt).toBe(before);
+  expect(await call("vault_request_status", { requestId })).toEqual({ state: "shown" });
+  expect(JSON.stringify([store.protection.status(), store.activity(), await call("vault_search")])).not.toContain(first.token);
+  expect(readFileSync(join(root, "vault", "index.json"), "utf8")).not.toContain(first.token);
+  await post("hide-code", { token: view.token });
+  const revision = store.list().find(item => item.id === id)!.updatedAt;
+  await post("show-code", { id, revision, unlockToken: first.token });
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(verify).toHaveBeenLastCalledWith(expect.any(AbortSignal), "confirm", "Work");
+});
+
+it.each(["expired", "relocked", "other-tab"] as const)("asks again for a %s unlock and honors cancellation", async reason => {
+  const account = store.create("Work", "totp", key);
+  const first = await privateUnlock();
+  if (reason === "expired") vi.spyOn(Date, "now").mockReturnValue(first.until);
+  if (reason === "relocked") { store.lockAll(); await post("unlock", {}); }
+  verify.mockClear().mockResolvedValueOnce("cancelled");
+  const unlockToken = reason === "other-tab" ? undefined : first.token;
+  expect(await post("show-code", { id: account.id, revision: account.updatedAt, unlockToken }))
+    .toEqual({ error: "verification-cancelled" });
+  expect(verify).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal), "confirm", "Work");
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("does not spend a recent unlock on a revoked request, and needs approval before reading", async () => {
+  const first = await privateUnlock();
+  const { id, requestId } = await request();
+  store.revoke(id, server.requests!.caller);
+  expect(await post("show-code", { requestId, unlockToken: first.token })).toEqual({ error: "access-changed" });
+  expect(lookup).not.toHaveBeenCalled();
+  const view = await post("show-code", { id, revision: store.list()[0]!.updatedAt, unlockToken: first.token });
+  expect(view.code).toMatch(/^\d{6}$/);
+  expect(verify).toHaveBeenCalledTimes(1);
+});

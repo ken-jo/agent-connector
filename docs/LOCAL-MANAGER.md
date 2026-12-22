@@ -75,7 +75,7 @@ to enroll a TOTP account. A six-digit code cannot be used as a setup key.
 In the window opened by `vault_open`, go to **Authenticator** and share the
 account alias with that session. The host can find the account with
 `vault_search` and send its `itemId` to `vault_request_authentication`.
-Review the account and session, then verify on the device or deny the request.
+Review the account and session before allowing or denying the request. The first display within 60 seconds in the tab you unlocked can use that device verification. Other displays require a new check.
 After approval, type the code directly into the service. The host can use
 `vault_request_status` with the request ID. The `shown` state records a local
 display and says nothing about whether the service accepted the sign-in.

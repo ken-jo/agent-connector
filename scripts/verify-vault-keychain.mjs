@@ -1,6 +1,6 @@
 // Run with node --import tsx. The native backend is real, the authentication
 // callback and the search service are local fixtures. Pass --device to request
-// two real device checks for the authenticator. Never use a login keychain.
+// one real unlock that also covers the first display. Never use a login keychain.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VaultStore } from "../src/vault/store.ts";
 import { VaultRequests } from "../src/vault/requests.ts";
+import { startLocalHttp } from "../src/local/http.ts";
+import { authenticateDevice } from "../src/vault/device-auth.ts";
 import { saveFromPrompt } from "../src/vault/terminal.ts";
 
 if (process.platform !== "darwin") throw new Error("Requires a macOS test account");
@@ -69,29 +71,46 @@ try {
   console.log("PASS disposable macOS Keychain, two independent MCP sessions, rotation, deletion, no fixture values in outputs or indexes");
 
   const device = process.argv.includes("--device");
-  const authStore = device ? new VaultStore(dir, { keychainPath }) : open();
-  const auth = new VaultRequests(authStore, async () => {});
+  let prompts = 0;
+  const authStore = new VaultStore(dir, { keychainPath, verify: async (...args) => {
+    if (++prompts > 1) return "unavailable";
+    return device ? authenticateDevice(...args) : "verified";
+  } });
+  const local = await startLocalHttp({ mode: "vault-mcp", store: authStore, open: async () => {} });
+  const auth = local.requests;
+  const { origin, hash } = new URL(local.url);
+  const post = async (verb, body) => {
+    const response = await fetch(origin + "/api/vault/" + verb, {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json",
+        "X-AC-Local": new URLSearchParams(hash.slice(1)).get("launch") },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200, verb);
+    return response.json();
+  };
   try {
     const seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // RFC 6238 Appendix B
     if (device) console.log("Approve the Vault unlock on this Mac.");
-    await authStore.protection.unlock();
+    const { firstDisplay } = await post("unlock", {});
+    assert(firstDisplay?.token);
     const account = authStore.create("Example", "totp", seed);
     authStore.grant(account.id, auth.caller);
     const runTool = (name, args) => auth.tools().find(tool => tool.name === name).run(args);
     const request = await runTool("vault_request_authentication", { itemId: account.id });
-    if (device) console.log("Approve showing a code for the synthetic account.");
-    const view = await auth.showAuthentication(request.requestId, new AbortController().signal);
+    const view = await post("show-code", { requestId: request.requestId, unlockToken: firstDisplay.token });
+    assert.equal(prompts, 1);
     assert(/^\d{6}$/.test(view.code));
     const status = await runTool("vault_request_status", { requestId: request.requestId });
     assert.deepEqual(status, { state: "shown" });
     assert(!JSON.stringify([request, status]).includes(seed));
+    assert(!JSON.stringify([request, status]).includes(firstDisplay.token));
     assert(!readFileSync(join(dir, "vault", "index.json"), "utf8").includes(seed));
     authStore.hideCode(view.token);
     assert.throws(() => authStore.refreshCode(view.token));
     authStore.delete(account.id);
-    console.log("PASS private TOTP display and status-only MCP response. Device verification", device ? "native" : "simulated");
+    console.log("PASS single unlock, private TOTP display and status-only MCP response. Device verification", device ? "native" : "simulated");
   } finally {
-    auth.close();
+    local.close();
     authStore.protection.close();
   }
 } finally {

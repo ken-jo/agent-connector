@@ -146,7 +146,7 @@ export class VaultRequests {
 
   // Only the local HTTP handler calls this. Recheck the requesting session
   // after the OS prompt, including expiry, revocation and replacement.
-  async showAuthentication(id: unknown, signal: AbortSignal) {
+  async showAuthentication(id: unknown, signal: AbortSignal, unlockToken?: string) {
     const req = this.get(id, "pending");
     if (req.kind !== "authentication" || !req.itemId) throw new VaultError("invalid-request");
     const check = () => {
@@ -157,7 +157,7 @@ export class VaultRequests {
     };
     const item = this.store.list().find(item => item.id === req.itemId);
     if (!item) throw new VaultError("not-available");
-    const view = await this.store.showCode(item.id, item.updatedAt, signal, { caller: this.caller, check });
+    const view = await this.store.showCode(item.id, item.updatedAt, signal, unlockToken, { caller: this.caller, check });
     req.state = "shown";
     return view;
   }

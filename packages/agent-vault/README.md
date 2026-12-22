@@ -4,7 +4,7 @@ Store API keys, generate verification codes locally and approve individual agent
 
 ## Try a local build
 
-From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.3.tgz`. The same archive works across platforms.
+From the repository root, run `npm ci`, `npm run build:vault` and `npm pack --workspace @ken-jo/agent-vault --ignore-scripts`. Install the resulting archive with `npm install -g ./ken-jo-agent-vault-0.1.0-rc.4.tgz`. The same archive works across platforms.
 
 1. Run `agent-vault doctor` to check the native store and device verification without requesting authentication.
 2. Run `agent-vault` to open the local UI. Keep its private link out of chat, logs and screenshots. Use `agent-vault add work-api` to create a storage-only entry in an interactive terminal. Enter the value only in the masked input.
@@ -28,10 +28,10 @@ Run `agent-vault extension omp` or `agent-vault extension pi` to print the absol
 Update all Vault clients that share this data directory before adding an account. Older clients may reject the new index. Keep recovery codes from your service separately. Device verification is required. The Mac flow has been tested on hardware. Windows 11 hardware verification is pending. Linux cannot enroll or display codes.
 
 1. In the service's security settings, start setting up an authenticator app. In Vault, choose **Authenticator → Add account**. Choose a public alias. Enter the Base32 setup key in the masked field or import a TOTP QR image. QR decoding runs locally. Protect the original file. Vault does not import from Apple Passwords.
-2. Save the account, choose **Show code**, then **Verify and show**. Check the account alias in the device prompt. A locked Vault asks you to unlock first. Each new code display requires its own confirmation, including when Vault is open. Enter the rotating code directly in the service to complete setup. Keep your existing sign-in method until the service confirms enrollment.
+2. Save the account, choose **Show code** and check the account alias before confirming. The first display in the tab you just unlocked can use that device check for 60 seconds. Hiding or reloading the tab clears this option. Otherwise choose **Verify and show** and confirm on your device. Enter the rotating code directly in the service to complete setup. Keep your existing sign-in method until the service confirms enrollment.
 3. To allow a request, use the agent's Vault window to share the alias with that session. Review the session and account in **Approvals**. Only proceed for a sign-in you started. The agent receives a status. You enter the code yourself.
 
-The default is six digits every 30 seconds. Supported TOTP URIs can specify six or eight digits, SHA-1, SHA-256 or SHA-512 and a period of 15–120 seconds. The display closes after at most 90 seconds, on tab hide or when Vault locks. A new display requires another device check.
+The default is six digits every 30 seconds. Supported TOTP URIs can specify six or eight digits, SHA-1, SHA-256 or SHA-512 and a period of 15–120 seconds. The display closes after at most 90 seconds, on tab hide or when Vault locks. The next display requires a new device check. Displaying a code never extends your unlock period.
 
 ## What an agent receives
 

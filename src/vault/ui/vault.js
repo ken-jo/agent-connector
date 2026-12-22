@@ -178,6 +178,7 @@ function deadline(req) {
   return label;
 }
 function tick() {
+  if (firstDisplay && Date.now() >= firstDisplay.until) forgetUnlock();
   if (display) tickDisplay();
   if (state?.protection?.expiresAt) {
     const left = Math.ceil((state.protection.expiresAt - Date.now()) / 1000);
@@ -315,6 +316,7 @@ function render() {
 }
 
 function clearWorkspace() {
+  forgetUnlock();
   hideDisplay();
   state = activityItem = pendingId = dialogAction = undefined;
   lockError = "";
@@ -344,7 +346,8 @@ function showLock(data) {
   const method = data.protection.method === "macos" ? "Touch ID or your Mac login" : "Windows Hello";
   $("unlock").dataset.method = data.protection.method;
   $("unlock-help").textContent = "Use " + method + " to unlock this session for " +
-    data.protection.minutes + (data.protection.minutes === 1 ? " minute." : " minutes.");
+    data.protection.minutes + (data.protection.minutes === 1 ? " minute." : " minutes.") +
+    " This also lets you show one verification code in this tab within 60 seconds.";
   $("return-manager").hidden = !data.manager;
   $("locked").hidden = false;
   if (first) {
@@ -378,6 +381,7 @@ async function protect(verb, body = {}) {
       signal: AbortSignal.timeout(verb === "unlock" ? 100000 : 10000) });
     const result = await res.json();
     if (!res.ok || !result.ok) throw new Error(result.error);
+    if (verb === "unlock" && !document.hidden && !suspended) firstDisplay = result.firstDisplay;
     if (result.protection.locked) showLock({ manager, protection: result.protection });
   } catch (err) {
     const message = errors.get(err.message) || "Unable to confirm the change. Reopen Agent Vault and try again.";
@@ -618,6 +622,15 @@ function keyDialog(item, request) {
   if (request) key.focus();
 }
 
+// Never write the one-use unlock to storage, the URL or the document.
+let firstDisplay;
+function forgetUnlock() {
+  firstDisplay = undefined;
+  if ($("display-hint") && !busy) {
+    $("display-hint").textContent = "Verify on your device to show codes for up to 90 seconds.";
+    submit.textContent = "Verify and show";
+  }
+}
 let display;
 let decoder;
 function loadDecoder() {
@@ -752,14 +765,16 @@ async function tickDisplay() {
 
 async function reveal(item, request) {
   const before = ++revision;
+  const unlockToken = firstDisplay && Date.now() < firstDisplay.until ? firstDisplay.token : undefined;
+  firstDisplay = undefined;
   busy = true;
   submit.disabled = $("cancel").disabled = true;
-  submit.textContent = "Waiting for your device…";
+  submit.textContent = unlockToken ? "Showing code…" : "Waiting for your device…";
   $("form-error").hidden = true;
   try {
     const body = request ? { requestId: request.id } : { id: item.id, revision: item.updatedAt };
     const response = await localFetch("/api/vault/show-code", {
-      method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(100000),
+      method: "POST", body: JSON.stringify({ ...body, unlockToken }), signal: AbortSignal.timeout(100000),
     });
     const data = await response.json();
     if (before !== revision || !dialog.open || !state) return;
@@ -785,7 +800,7 @@ async function reveal(item, request) {
   } finally {
     busy = false;
     submit.disabled = $("cancel").disabled = false;
-    if (submit.textContent === "Waiting for your device…") submit.textContent = "Verify and show";
+    forgetUnlock();
     void refresh();
   }
 }
@@ -793,14 +808,17 @@ async function reveal(item, request) {
 function reviewCode(item, request) {
   const active = item && state.status.available && state.protection.method && item.provider === "totp" &&
     (!request || (request.available && request.caller === state.caller && item.grants.includes(state.caller)));
+  const recent = firstDisplay && Date.now() < firstDisplay.until;
+  const hint = node("p", recent ? "You just unlocked Vault. Show codes for up to 90 seconds without another device check."
+    : "Verify on your device to show codes for up to 90 seconds.");
+  hint.id = "display-hint";
   const content = [
     pairs({ Account: item?.alias || request?.alias, ...(request ? { Session: request.caller } : {}) }),
-    node("p", active ? "Only continue if you started this sign-in. Verify on your device to display codes here for up to 90 seconds."
-      : "This account is unavailable. Check the device and alias permissions."),
-    node("small", "Only you can see the code. Enter it directly in the trusted app or website."),
+    active ? hint : node("p", "This account is unavailable. Check the device and alias permissions."),
+    node("small", "Only continue if you started this sign-in. Enter the code directly in the trusted app or website."),
   ];
   if (request) content.push(denyButton(request));
-  openDialog(request ? "Review sign-in request" : "Show verification code?", "Verify and show",
+  openDialog(request ? "Review sign-in request" : "Show verification code?", recent ? "Show code" : "Verify and show",
     active ? () => reveal(item, request) : null, content, { requestId: request?.id });
 }
 
@@ -896,6 +914,7 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", () => { suspended = false; void refresh(); });
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) forgetUnlock();
   if (document.hidden && display) { hideDisplay(); dialog.close(); }
   if (!document.hidden) { tick(); void refresh(); }
 });

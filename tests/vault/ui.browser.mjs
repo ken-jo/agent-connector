@@ -230,3 +230,35 @@ test("an agent request opens only a private, bounded code view with rollover", a
   assert.equal(calls, 2);
   assert(!(await page.content()).includes("567890"));
 });
+
+test("only the first explicit display in the unlocking tab uses the recent device check", async t => {
+  const { page, vault, start, open, protection } = await fixture(t);
+  protection.locked = true;
+  protection.expiresAt = null;
+  const item = { id: "example", provider: "totp", alias: "Work", grants: [], updatedAt: new Date(start).toISOString() };
+  vault.items = [item];
+  const firstDisplay = { token: "single-display-test", until: start + 60000 };
+  await page.route("**/api/vault/unlock", route => {
+    protection.locked = false;
+    protection.expiresAt = start + 300000;
+    return route.fulfill({ json: { ok: true, protection, firstDisplay } });
+  });
+  let calls = 0;
+  await page.route("**/api/vault/show-code", route => {
+    calls++;
+    assert.deepEqual(route.request().postDataJSON(), { id: item.id, revision: item.updatedAt, unlockToken: firstDisplay.token });
+    return route.fulfill({ json: { code: "012345", period: 30, expiresAt: start + 30000, until: start + 90000, token: "view" } });
+  });
+  await open();
+  await page.locator("#unlock").click();
+  await page.locator('a[href="#authenticator"]').click();
+  await page.getByRole("button", { name: "Show code", exact: true }).click();
+  assert.equal(calls, 0);
+  assert(!(await page.content()).includes(firstDisplay.token));
+  await page.getByRole("dialog").getByRole("button", { name: "Show code", exact: true }).click();
+  await page.getByText("012345").waitFor();
+  await page.getByRole("button", { name: "Hide code" }).click();
+  await page.getByRole("button", { name: "Show code", exact: true }).click();
+  await page.getByRole("button", { name: "Verify and show" }).waitFor();
+  assert.equal(calls, 1);
+});

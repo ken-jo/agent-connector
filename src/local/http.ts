@@ -103,14 +103,16 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
         res.once("close", () => cancel.abort());
         if (verb === "show-code") {
           store.protection.requireOpen();
+          const unlockToken = typeof body.unlockToken === "string" ? body.unlockToken : undefined;
           if (Object.hasOwn(body, "requestId")) {
             if (!requests) throw new VaultError("invalid-request");
-            return json(res, await requests.showAuthentication(body.requestId, cancel.signal));
+            return json(res, await requests.showAuthentication(body.requestId, cancel.signal, unlockToken));
           }
           if (typeof body.id !== "string" || typeof body.revision !== "string") throw new VaultError("invalid-input");
-          return json(res, await store.showCode(body.id, body.revision, cancel.signal));
+          return json(res, await store.showCode(body.id, body.revision, cancel.signal, unlockToken));
         }
-        await store.protection.unlock(cancel.signal);
+        const firstDisplay = await store.protection.unlockForUI(cancel.signal);
+        return json(res, { ok: true, protection: store.protection.status(), firstDisplay });
       } else if (verb === "refresh-code" || verb === "hide-code") {
         if (typeof body.token !== "string") throw new VaultError("invalid-input");
         if (verb === "refresh-code") return json(res, store.refreshCode(body.token));

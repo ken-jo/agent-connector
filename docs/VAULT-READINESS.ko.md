@@ -15,7 +15,7 @@ flowchart TB
         review -->|공유 또는 1회 승인| core
         core <-->|키 원문| keys["OS 보안 저장소"]
         core <--> data["로컬 인덱스 · 별칭, 공유, 만료, 활동"]
-        core <-->|"잠금 해제 · 코드 표시 전 재인증"| auth["OS 사용자 인증"]
+        core <-->|"잠금 해제 · 필요 시 코드 표시 재인증"| auth["OS 사용자 인증"]
         core -->|"시간 기반 일회용 코드"| screen["로컬 Authenticator 화면"]
     end
     user -->|검토| review
@@ -29,7 +29,7 @@ flowchart TB
     sdk["Agent Connector SDK"] -.->|호스트에 전용 MCP 등록 지원| host
 ```
 
-공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.3`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
+공통 코어는 여러 프로세스가 사용하는 코드와 저장 규칙을 가리킨다. 상주 데몬은 전제하지 않았다. 독립 후보판 `@ken-jo/agent-vault@0.1.0-rc.4`은 CLI와 전용 서버, OMP·Pi 입력 확장을 포함한다. 내부 SDK 코드를 빌드할 때 포함하므로 외부 런타임 패키지와 Manager가 필요 없다. 기존 Agent Connector 패키지에서도 `vault`, `vault-mcp`, `manager`, `manager-mcp`는 각각 실행할 수 있다. [Vault 커넥터](../connectors/agent-vault.mjs)와 [실행 분기](../src/cli/commands/local.ts)에서 확인할 수 있다.
 
 ## 같은 키를 다른 호스트에서 쓰는 과정
 
@@ -41,8 +41,8 @@ flowchart TB
 
 1. 같은 데이터 경로를 쓰는 호스트의 Vault를 모두 업데이트한다. 구버전에서는 새 인증 계정이 포함된 인덱스를 열지 못할 수 있다. 서비스에서 발급한 복구 코드는 별도로 보관한다.
 2. 사용자가 서비스의 2단계 인증 설정에서 받은 QR 이미지 또는 Base32 설정 키를 **Authenticator → Add account**에 등록한다. QR 해석은 기기 안에서 끝난다. 설정 키는 OS 보안 저장소에 보관한다. Apple 암호 앱과 동기화하거나 기존의 6자리 숫자로 계정을 등록하는 기능은 없다.
-3. 직접 확인할 때는 **Show code → Verify and show**를 누른다. 에이전트의 요청을 받으려면 해당 세션에서 계정 별칭을 공유한다. 에이전트가 `vault_request_authentication`에 항목 ID를 보내면 사용자가 **Approvals**에서 계정과 세션을 확인하고 승인하거나 거절한다.
-4. 매번 OS 인증을 거친 뒤 로컬 화면에 [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) 코드를 표시한다. 기본은 30초마다 바뀌는 6자리다. 표시 시간은 최대 90초이며 탭을 숨기거나 Vault가 잠기면 닫힌다. 사용자가 서비스에 직접 입력한다. 활동에는 표시 사실만 남는다. MCP의 `shown`은 외부 서비스의 로그인 성공을 보장하지 않는다.
+3. 직접 확인할 때는 **Show code**를 누른 뒤 계정 별칭을 확인하고 표시를 승인한다. 에이전트의 요청을 받으려면 해당 세션에서 계정 별칭을 공유한다. 에이전트가 `vault_request_authentication`에 항목 ID를 보내면 사용자가 **Approvals**에서 계정과 세션을 확인하고 승인하거나 거절한다.
+4. 로컬 화면에서 잠금을 해제한 뒤 같은 탭에서 60초 안에 처음 확인하는 코드 한 건은 직전 기기 인증을 사용한다. 탭을 숨기거나 새로고침하면 이 기회가 사라진다. 두 번째 표시, 다른 탭, 시간 초과 또는 재잠금 후에는 다시 인증한다. 잠금 기한은 연장되지 않는다. 로컬 화면에 [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) 코드를 표시한다. 기본은 30초마다 바뀌는 6자리다. 표시 시간은 최대 90초이며 탭을 숨기거나 Vault가 잠기면 닫힌다. 사용자가 서비스에 직접 입력한다. 활동에는 표시 사실만 남는다. MCP의 `shown`은 외부 서비스의 로그인 성공을 보장하지 않는다.
 
 ## 잠금 범위
 
@@ -60,10 +60,10 @@ flowchart TB
 
 | 검증 항목 | 공개 목표 | 후보판에서 확인한 결과 |
 | --- | --- | --- |
-| 저장소, SDK, Vault, Manager, 문서 회귀 | 대상 전부 통과 | 34개 파일, 중복 제외 352건. 샌드박스에서 생략된 macOS 키체인 2건은 별도 실행 |
+| 저장소, SDK, Vault, Manager, 문서 회귀 | 대상 전부 통과 | 34개 파일, 중복 제외 357건. 샌드박스에서 생략된 macOS 키체인 2건은 별도 실행 |
 | 잠금 상태 데이터 작업 | 플랫폼별 12/12 차단 | macOS·Windows 각각 12/12, 인증과 저장소 대체 |
-| 브라우저 화면 | 7/7 | Chrome 7/7. 320px 화면, QR 등록, 코드 갱신, 취소, 자동 잠금, 잠금 실패, 연결 복구 포함. 합성 API 사용 |
-| 인증 코드 | 표준 벡터 일치, MCP에 코드 노출 0건 | 회귀 검사 중 23건 통과. 임시 Mac 키체인과 테스트 계정으로 잠금 해제와 코드 표시 실기기 인증 2/2, 인증창의 제품명·계정 별칭과 MCP 상태 응답 확인. Windows 실기기 미검증 |
+| 브라우저 화면 | 8/8 | Chrome 8/8. 첫 조회와 재인증 구분, 320px 화면, QR 등록, 코드 갱신, 취소, 자동 잠금, 잠금 실패, 연결 복구 포함. 합성 API 사용 |
+| 인증 코드 | 표준 벡터 일치, MCP에 코드 노출 0건 | 회귀 검사 중 28건 통과. 임시 Mac 키체인과 테스트 계정으로 기기 인증 1회에 잠금 해제와 첫 표시 완료. MCP 상태 응답 확인. Windows 실기기 미검증 |
 | 전용 MCP | 도구 7개, 원문 조회·잠금 해제 도구 0개 | 설치한 양쪽 실행 명령에서 동일한 목록과 잠금 거부 확인. Manager MCP에 Vault 도구 0개 |
 | 실제 호스트와 모의 모델 | 3/3 | OMP 19.6.1, Claude Code 2.1.347, Codex 0.177.4 모두 목록을 받고 실제 조회를 호출해 잠금 거부를 받음 |
 | 실기기 인증 | 두 OS에서 승인, 취소, 시간 초과, 자동 잠금, 새 프로세스 잠금 | Mac 5/5, Windows 0/5. Mac은 1분 설정으로 사용자 조작 및 실제 경과 확인 |
@@ -78,7 +78,7 @@ flowchart TB
 - 소스 루트에서 `npm ci`, `npm run typecheck`, `npm run build`, `npm run verify:vault`를 실행한다. 독립 패키지와 통합 패키지 모두 Mac 인증 앱의 Objective-C 소스와 Info.plist를 포함한다. Mac에서 처음 기기 인증을 요청하거나 `agent-vault doctor`를 실행하면 사용자 캐시에 앱을 빌드하고 로컬 서명한다. 빌드된 패키지의 설치 방법은 [독립 패키지 가이드](../packages/agent-vault/README.md)에 있다.
 - 회귀 검사는 `npx vitest run --pool=forks --poolOptions.forks.singleFork=true tests/manager tests/local tests/vault tests/sdk tests/core/secrets.test.ts tests/core/define-connector-secrets.test.ts tests/core/package-secrets.test.ts tests/core/installer-secrets.test.ts tests/core/spawn-secrets.test.ts tests/docs/platform-drift.test.ts tests/docs/hook-event-drift.test.ts tests/docs/readme-facts.test.ts`로 실행한다. macOS에서 심볼릭 링크인 /var를 피하려면 TMPDIR을 /private/tmp로 지정한다.
 - `npm ci --prefix site` 후 `node --test tests/vault/ui.browser.mjs`로 Chrome 화면을 검사한다. `node scripts/verify-vault-hosts.mjs`는 기기에 설치한 호스트 3개, 임시 프로필, 로컬 모의 모델을 사용한다. 실제 모델 추론 결과로 계산하지 않는다.
-- `node --import tsx scripts/verify-vault-keychain.mjs`는 임시 macOS 키체인에서 가상 키로 저장, 공유, 실행, 교체, 삭제와 인증 코드 요청을 검증한다. 기본 실행은 기기 인증과 외부 응답을 모의 처리한다. `--device`를 붙이면 인증 코드 검사에서 사용자가 잠금 해제와 코드 표시를 기기에서 각각 승인한다.
+- `node --import tsx scripts/verify-vault-keychain.mjs`는 임시 macOS 키체인에서 가상 키로 저장, 공유, 실행, 교체, 삭제와 인증 코드 요청을 검증한다. 기본 실행은 기기 인증과 외부 응답을 모의 처리한다. `--device`를 붙이면 실제 기기 인증 한 번으로 잠금 해제와 첫 표시를 확인한다. 두 번째 인증 호출이 발생하면 실패로 처리한다.
 - `node scripts/verify-vault-device.mjs approve`는 사용자 본인이 운영체제 인증창에서 승인한 뒤 새 프로세스의 잠금과 기존 프로세스의 1분 후 재잠금을 확인한다. `cancel`은 사용자가 취소하고 `timeout`은 약 1분간 조작하지 않는다. 테스트는 임시 폴더만 사용한다.
 
 ## 무료 배포와 출처 검증

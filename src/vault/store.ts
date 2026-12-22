@@ -452,13 +452,14 @@ export class VaultStore {
 
   // A short-lived display is local to one UI process. No seed or code is
   // cached here, persisted in the index, or exposed as an MCP tool result.
-  async showCode(id: string, revision: string, signal: AbortSignal, request?: {
+  async showCode(id: string, revision: string, signal: AbortSignal, unlockToken?: string, request?: {
     caller: string; check: () => void;
   }) {
     const item = itemOf(this.state(), id);
     if (item.provider !== "totp" || item.updatedAt !== revision) throw new VaultError("access-changed");
     request?.check();
-    const scope = await this.protection.confirm(signal, item.alias);
+    const scope = await this.protection.confirm(signal, item.alias, unlockToken);
+    if (scope.aborted || signal.aborted) throw new VaultError("verification-cancelled");
     request?.check();
     const display = {
       token: randomUUID(), id, revision, scope, caller: request?.caller,
