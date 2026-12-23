@@ -123,12 +123,15 @@
   <div id="notice" role="status" hidden></div>
   <dialog id="modal" aria-labelledby="title">
     <form id="editor" method="dialog" autocomplete="off">
-      <h2 id="title"></h2>
+      <header><h2 id="title" tabindex="-1"></h2><span id="expiry"></span>
+        <button id="close" type="button" hidden aria-label="Close and decide later" title="Close. The request stays pending until it expires."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
       <div id="fields"></div>
       <p role="alert" id="form-error" hidden></p>
       <div class="buttons">
+        <span id="aside"></span>
         <button id="cancel" type="button">Cancel</button>
         <button id="submit" type="submit" class="primary">Confirm</button>
+        <span id="extra"></span>
       </div>
     </form>
   </dialog>

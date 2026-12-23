@@ -184,7 +184,18 @@ function deadline(req) {
   label.title = date(req.expiresAt);
   return label;
 }
+// The footer casts a shadow while content is hidden below it.
+function hint() {
+  editor.classList.toggle("more", fields.scrollTop + fields.clientHeight < fields.scrollHeight - 2);
+}
+fields.onscroll = hint;
+/** Nothing in the dialog can confirm any more. */
+function block() {
+  submit.disabled = true;
+  for (const control of $("extra").children) control.disabled = true;
+}
 function tick() {
+  hint();
   if (!$("locked").hidden) tickWaiting();
   if (firstDisplay && Date.now() >= firstDisplay.until) forgetUnlock();
   if (display) tickDisplay();
@@ -203,7 +214,7 @@ function tick() {
     const seconds = Math.max(0, Math.ceil((Number(label.dataset.until) - Date.now()) / 1000));
     label.textContent = seconds ? "Expires in " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "Expired";
     label.classList.toggle("warn", seconds < 60);
-    if (!seconds && dialog.contains(label)) submit.disabled = true;
+    if (!seconds && dialog.contains(label)) block();
   }
 }
 function renderRequests() {
@@ -323,6 +334,47 @@ function render() {
   tick();
 }
 
+// The arrow joined to the confirming button. It opens one wider choice above
+// the footer. Opening never moves the focus onto that choice, so reaching it
+// takes a second deliberate step.
+function split({ label, action }) {
+  const toggle = button("", () => fold(choice.hidden), "primary");
+  toggle.id = "more";
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>';
+  toggle.setAttribute("aria-label", "More ways to allow");
+  toggle.setAttribute("aria-controls", "more-choice");
+  const choice = button(label, action);
+  choice.id = "more-choice";
+  const fold = open => {
+    choice.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  fold(false);
+  toggle.onkeydown = event => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    fold(true);
+    choice.focus();
+  };
+  choice.onkeydown = event => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); toggle.focus(); }
+  };
+  $("extra").onfocusout = event => { if (!$("extra").contains(event.relatedTarget)) fold(false); };
+  return [toggle, choice];
+}
+/** Closes the open choice and reports whether there was one. */
+function foldMore() {
+  const choice = $("more-choice");
+  if (!choice || choice.hidden) return false;
+  const inside = $("extra").contains(document.activeElement);
+  choice.hidden = true;
+  $("more").setAttribute("aria-expanded", "false");
+  if (inside) $("more").focus();
+  return true;
+}
+function clearDialog() {
+  for (const id of ["fields", "expiry", "aside", "extra"]) $(id).replaceChildren();
+}
 function clearWorkspace() {
   forgetUnlock();
   hideDisplay();
@@ -333,7 +385,7 @@ function clearWorkspace() {
   if ($("sidebar").classList.contains("open")) $("close-menu").click();
   if (dialog.open) dialog.close();
   editor.reset();
-  fields.replaceChildren();
+  clearDialog();
   search.value = "";
   sort.value = "recent";
   $("workspace").hidden = true;
@@ -487,7 +539,7 @@ async function refresh() {
     if (dialog.open && pendingId) {
       const req = data.requests.find(r => r.id === pendingId);
       if (req && (!req.available || !data.status.available)) {
-        submit.disabled = true;
+        block();
         $("form-error").hidden = false;
         $("form-error").textContent = "Storage or access changed. Close and review this request again.";
       }
@@ -544,7 +596,19 @@ async function change(op, body, message) {
   }
 }
 
-function openDialog(title, label, action, content, { danger = false, requestId, cancel = "Cancel" } = {}) {
+// Where buttons go, in every dialog:
+// - The body holds what is being decided, inputs and choices. It scrolls. The
+//   title and the footer do not, so every way out of the dialog stays in view.
+// - The footer ends the dialog. Right: the way to leave without deciding, then
+//   the one confirming action, last. A wider form of the same approval
+//   (`more`) stays folded behind the arrow joined to it. Left (`aside`): the way to refuse or
+//   remove, such as Deny request or Delete credential.
+// - Buttons in the body only open another view or act on one row.
+// - A request is allowed or denied. It expires by itself, so its dialog has
+//   no third button. The × beside the title or Escape closes the dialog
+//   and leaves the request pending. The title takes the focus there: Enter alone must
+//   never approve, and must not deny either.
+function openDialog(title, label, action, content, { danger = false, requestId, aside, more, cancel = "Cancel" } = {}) {
   $("notice").hidden = true;
   pendingId = requestId;
   dialogAction = action;
@@ -552,20 +616,24 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   $("form-error").hidden = true;
   fields.replaceChildren(...content);
   $("cancel").textContent = cancel;
+  $("cancel").hidden = !!requestId;
+  $("close").hidden = !requestId;
   submit.textContent = label;
   submit.disabled = false;
   submit.hidden = !action;
   const req = requestId && state.requests.find(r => r.id === requestId);
-  if (req) fields.prepend(deadline(req));
+  $("expiry").replaceChildren(...(req ? [deadline(req)] : []));
+  $("aside").replaceChildren(...(aside ? [aside] : []));
+  $("extra").replaceChildren(...(more ? split(more) : []));
   tick();
   if (!state) return;
   submit.className = danger ? "danger" : "primary";
   if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
   // Enter in a checkbox submits the form. This dialog can open while the user
   // is typing elsewhere, so an option must never take the initial focus.
-  const focus = fields.querySelector("input:not(:disabled, [type=checkbox])") || $("cancel");
-  focus.focus();
+  const focus = fields.querySelector("input:not(:disabled, [type=checkbox], [type=radio])") || (requestId ? $("title") : $("cancel"));
+  focus.focus({ preventScroll: true });
+  fields.scrollTop = 0;
 }
 const kinds = {
   "api-key": "API key", pat: "Personal access token", token: "Access token",
@@ -787,7 +855,7 @@ function keyDialog(item, request, profile = {}) {
     $("form-error").hidden = true;
   };
   content.push(input.box, api.box, details.section);
-  if (request) content.push(node("small", "Saving stays private. The agent must request sharing separately."), denyButton(request));
+  if (request) content.push(node("small", "Saving stays private. The agent must request sharing separately."));
   const save = () => {
     const value = input.read();
     const annotations = details.read(type.value);
@@ -797,7 +865,7 @@ function keyDialog(item, request, profile = {}) {
     if (request) body.requestId = request.id;
     return change("create", body, "Credential saved privately.");
   };
-  openDialog(item ? "Replace credential" : "Add credential", item ? "Replace credential" : "Save privately", save, content, { requestId: request?.id });
+  openDialog(item ? "Replace credential" : "Add credential", item ? "Replace credential" : "Save privately", save, content, { requestId: request?.id, aside: request && denyButton(request) });
 }
 async function viewConnection(item) {
   const before = revision;
@@ -1015,31 +1083,14 @@ function reviewCode(item, request) {
     active ? hint : node("p", "This account is unavailable. Check the device and alias permissions."),
     node("small", "Only continue if you started this sign-in. Enter the code directly in the trusted app or website."),
   ];
-  if (request) content.push(denyButton(request));
   openDialog(request ? "Review sign-in request" : "Show verification code?", recent ? "Show code" : "Verify and show",
-    active ? () => reveal(item, request) : null, content, { requestId: request?.id });
+    active ? () => reveal(item, request) : null, content, { requestId: request?.id, aside: request && denyButton(request) });
 }
 
 function manage(item) {
   const auth = item.provider === "totp";
   const { id, grants } = item;
   const last = state.activity.find(event => event.id === item.id && event.action === "success");
-  const content = [
-    pairs({ Alias: item.alias, Service: services[item.provider], Updated: date(item.updatedAt),
-      "Last use": last ? date(last.at) : "No recent record" }),
-    pairs({ Type: kinds[item.details?.kind || "api-key"], "Block from": item.details?.expiresOn || "No expiry set",
-      ...(item.provider === "generic" && !loginKind(item.details?.kind) ? { "API address": item.api?.url || "Not set. Storage only" } : {}),
-      Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" }),
-    button("Edit details", () => editDetails(item)),
-    node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
-    node("p", "Shared sessions can find this alias and service until Vault locks, the session ends or you revoke visibility. Actions require separate approval."),
-  ];
-  if (auth) content.splice(1, 2, node("small", "Only you can see verification codes. Keep backup codes from your service in a safe place."));
-  for (const caller of grants) {
-    content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
-      change("revoke", { id, caller }, "This session can no longer find the alias."))));
-  }
-  content.push(node("small", "To share this alias, ask the agent to request it by name."));
   const remove = () => openDialog(auth ? "Delete account?" : "Delete credential?", auth ? "Delete account" : "Delete credential", () =>
     change("delete", { id }, "Credential deleted."), [
       pairs({ Alias: item.alias, Service: services[item.provider] }),
@@ -1052,12 +1103,26 @@ function manage(item) {
     render();
     search.focus();
   });
-  content.push(history);
   const replace = auth ? button("Replace setup key", () => accountDialog(item)) : loginKind(item.details?.kind) ? button("View connection", () => viewConnection(item)) : button("Replace credential", () => keyDialog(item));
   const del = button(auth ? "Delete account" : "Delete credential", remove, "danger");
   replace.disabled = del.disabled = !state.status.available;
-  content.push(group("line", replace, del));
-  openDialog(auth ? "Manage account" : "Manage credential", "", null, content, { cancel: "Done" });
+  const content = [
+    pairs({ Alias: item.alias, Service: services[item.provider], Updated: date(item.updatedAt),
+      "Last use": last ? date(last.at) : "No recent record" }),
+    ...(auth ? [node("small", "Only you can see verification codes. Keep backup codes from your service in a safe place.")]
+      : [pairs({ Type: kinds[item.details?.kind || "api-key"], "Block from": item.details?.expiresOn || "No expiry set",
+        ...(item.provider === "generic" && !loginKind(item.details?.kind) ? { "API address": item.api?.url || "Not set. Storage only" } : {}),
+        Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" })]),
+    group("actions", ...(auth ? [] : [button("Edit details", () => editDetails(item))]), replace, history),
+    node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
+    node("p", "Shared sessions can find this alias and service until Vault locks, the session ends or you revoke visibility. Actions require separate approval."),
+  ];
+  for (const caller of grants) {
+    content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
+      change("revoke", { id, caller }, "This session can no longer find the alias."))));
+  }
+  content.push(node("small", "To share this alias, ask the agent to request it by name."));
+  openDialog(auth ? "Manage account" : "Manage credential", "", null, content, { cancel: "Done", aside: del });
 }
 function denyButton(req) {
   return button("Deny request", () => change("deny", { requestId: req.id }, "Request denied."), "danger");
@@ -1073,19 +1138,19 @@ function reviewShare(req) {
   if (active) {
     content.push(node("p", "Only the alias, service, any API address and a reference are shared. Secrets and connection details stay private."),
       node("p", "Allow once permits one supported follow-up request before expiry. Actions and verification codes still require your review."),
-      button("Allow for this session", () => allow("session")),
-      node("small", "This session can find the alias until Vault locks, you revoke access or the session ends."));
+      node("small", "To let this session find the alias until Vault locks, you revoke access or the session ends, open the arrow beside Allow once."));
   } else {
     content.push(node("p", "No eligible match. Check the alias, expiry or existing sharing permissions.", "warning"));
   }
-  content.push(denyButton(req));
-  openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id });
+  openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id,
+    aside: denyButton(req), more: active && { label: "Allow for this session", action: () => allow("session") } });
 }
 async function reviewRemote(req) {
   const title = tasks[req.task.action];
   const before = revision;
   const content = [pairs({ Alias: req.alias, Session: req.caller })];
-  openDialog(title, "", null, [...content, node("p", "Checking saved destination…"), denyButton(req)], { requestId: req.id });
+  const options = { requestId: req.id, aside: denyButton(req) };
+  openDialog(title, "", null, [...content, node("p", "Checking saved destination…")], options);
   const current = () => dialog.open && pendingId === req.id && state && before === revision;
   try {
     if (!req.available || req.caller !== state.caller) throw new Error();
@@ -1114,14 +1179,13 @@ async function reviewRemote(req) {
       label.append(local, node("span", "Allow this loopback connection without TLS. Leave unchecked to require verified TLS."));
       content.push(label);
     } else content.push(node("small", "Verified TLS required. No unencrypted fallback."));
-    content.push(denyButton(req));
     openDialog(title, "Allow once", () => change("approve", {
       requestId: req.id, fingerprint: pin?.value, localPlaintext: local?.checked,
-    }, "Approved one action."), content, { requestId: req.id });
+    }, "Approved one action."), content, { ...options, aside: denyButton(req) });
   } catch {
     if (current()) openDialog(title, "", null, [...content,
-      node("p", "Cannot review this target. Check the saved connection, supported engine and access.", "warning"),
-      denyButton(req)], { requestId: req.id });
+      node("p", "Cannot review this target. Check the saved connection, supported engine and access.", "warning")],
+      { ...options, aside: denyButton(req) });
   }
 }
 function reviewApi(req) {
@@ -1130,18 +1194,18 @@ function reviewApi(req) {
   const { host } = new URL(url);
   const content = [pairs({ Alias: req.alias, Session: req.caller, Destination: host })];
   if (active) {
+    // Above the request, so a long body cannot push it out of view.
+    if (method !== "GET" && method !== "HEAD") content.push(node("p", "This request can change data at the service.", "warning"));
     content.push(node("h3", "Exact request"), node("pre", method + " " + url, "request-note"),
       node("pre", [req.sendsKeyAs, ...Object.entries(headers).map(([k, v]) => k + ": " + v)].join("\n"), "request-note"));
     if (body !== undefined) content.push(node("h3", "Body"), node("pre", body, "request-note"));
-    if (method !== "GET" && method !== "HEAD") content.push(node("p", "This request can change data at the service.", "warning"));
     content.push(node("p", "Vault sends this once and adds the key itself. The agent receives the reply with the key removed."));
   } else {
     content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
   }
-  content.push(denyButton(req));
   openDialog(active ? "Allow request to " + host + "?" : "Review request", "Allow once",
     active ? () => change("approve", { requestId: req.id }, "Approved one request to " + host + ".") : null,
-    content, { requestId: req.id });
+    content, { requestId: req.id, aside: denyButton(req) });
 }
 function review(req) {
   if (req.kind === "access" && req.http) return reviewApi(req);
@@ -1164,25 +1228,31 @@ function review(req) {
   } else {
     content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
   }
-  content.push(denyButton(req));
   const service = services[req.provider] || req.provider;
   openDialog(active ? "Allow " + service + "?" : "Review request", "Allow once",
     active ? () => change("approve", { requestId: req.id }, "Approved one " + service + " request.") : null,
-    content, { requestId: req.id });
+    content, { requestId: req.id, aside: denyButton(req) });
 }
 
+// Enter on a choice changes nothing and must not confirm the dialog either.
+editor.onkeydown = event => {
+  if (event.key === "Enter" && event.target.matches("input[type=checkbox], input[type=radio]")) event.preventDefault();
+};
 editor.onsubmit = event => {
   event.preventDefault();
   if (!busy && !submit.disabled) dialogAction?.();
 };
-dialog.oncancel = event => { if (busy) event.preventDefault(); };
+// Escape closes an open choice first, then the dialog.
+dialog.onkeydown = event => { if (event.key === "Escape" && foldMore()) event.preventDefault(); };
+dialog.oncancel = event => { if (busy || foldMore()) event.preventDefault(); };
+dialog.onclick = event => { if (!$("extra").contains(event.target)) foldMore(); };
 dialog.onclose = () => {
   if (dialog.open) return;
   hideDisplay();
   pendingId = undefined;
   dialogAction = undefined;
   editor.reset();
-  fields.replaceChildren();
+  clearDialog();
 };
 window.addEventListener("pagehide", () => {
   suspended = true;
@@ -1196,7 +1266,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && display) { hideDisplay(); dialog.close(); }
   if (!document.hidden) { tick(); void refresh(); }
 });
-$("cancel").onclick = () => dialog.close();
+$("cancel").onclick = $("close").onclick = () => dialog.close();
 $("add-account").onclick = () => accountDialog();
 $("add").onclick = () => keyDialog();
 $("clear").onclick = () => openDialog("Clear activity?", "Confirm clear", () =>
