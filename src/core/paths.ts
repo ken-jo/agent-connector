@@ -23,6 +23,8 @@ import {
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
+import { cliEntryOfLauncher, isNewerVersion, versionOfCliEntry } from "./version.js";
+
 import { assertConnectorId } from "./ids.js";
 
 /** The built-in default framework data-root (`~/.agent-connector`), ignoring
@@ -133,6 +135,11 @@ export function assertNoSymlinkInPath(path: string): void {
  * Write a stable launcher at homeBinPath() that execs the real CLI entry.
  * Avoids symlinks (Windows constraint) and versioned paths. Idempotent.
  *
+ * Every connector shares this launcher, and each may ship its own release of
+ * agent-connector. A launcher that already runs a newer, still present release
+ * is kept, so installing an older connector does not downgrade the others.
+ * One in the npx cache is not: npm may delete it at any time.
+ *
  * @param cliEntry absolute path to the installed cli.js
  * @param nodePath node runtime to exec with (defaults to current process.execPath)
  * @returns the stable launcher path
@@ -140,6 +147,13 @@ export function assertNoSymlinkInPath(path: string): void {
 export function ensureHomeBin(cliEntry: string, nodePath: string = process.execPath): string {
   const binPath = homeBinPath();
   assertNoSymlinkInPath(binPath);
+  if (existsSync(binPath)) {
+    const current = cliEntryOfLauncher(readFileSync(binPath, "utf8"));
+    const installed = current && existsSync(current) ? versionOfCliEntry(current) : null;
+    const offered = versionOfCliEntry(cliEntry);
+    const disposable = current?.includes("/_npx/") ?? false;
+    if (!disposable && installed && offered && isNewerVersion(installed, offered)) return binPath;
+  }
   ensureDir(join(dataRoot(), "bin"));
   const node = nodePath.replace(/\\/g, "/");
   const cli = cliEntry.replace(/\\/g, "/");

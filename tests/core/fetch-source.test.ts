@@ -18,13 +18,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
   classifySource,
   describeRemote,
+  gitFetcher,
   isSafeRef,
   looksLocal,
   makeGitFetcher,
@@ -817,5 +819,25 @@ describe("ref validation (L1)", () => {
 
   it("classifySource returns null for an unsafe-ref owner/repo (neither local nor remote)", () => {
     expect(classifySource("ken-jo/agent-connector#--evil")).toBeNull();
+  });
+});
+
+describe("archive extraction across file systems", () => {
+  const shm = "/dev/shm";
+  const other = existsSync(shm) && statSync(shm).dev !== statSync(tmpdir()).dev;
+
+  it.skipIf(!other)("extracts when the temp directory is on another file system than the data root", async () => {
+    const root = mkdtempSync(join(shm, "ac-xdev-"));
+    try {
+      mkdirSync(join(root, "in", "pkg"), { recursive: true });
+      writeFileSync(join(root, "in", "pkg", "a.txt"), "a");
+      execFileSync("tar", ["-czf", join(root, "a.tgz"), "-C", join(root, "in"), "pkg"]);
+      const dest = join(root, "sources", "a");
+      await gitFetcher(parseArchiveSource(join(root, "a.tgz"))!, dest);
+      expect(readFileSync(join(dest, "a.txt"), "utf8")).toBe("a");
+      expect(readdirSync(join(root, "sources"))).toEqual(["a"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -47,7 +47,7 @@
  *     exactly like PreCompact, with a passthrough formatReply.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -66,7 +66,7 @@ import type {
   SkillDef,
   SubagentDef,
 } from "../../core/types.js";
-import { ensureDir } from "../../core/paths.js";
+import { isUnparseableConfig, updateConfigFile } from "../../core/config-text.js";
 import { codexConfigHome } from "../../core/host-paths.js";
 import { resolveEnvRefsDeep } from "../../core/interpolate.js";
 import {
@@ -370,20 +370,16 @@ export class CodexAdapter extends BaseAdapter {
 
   protected writeToml(path: string, data: Record<string, unknown>, dryRun: boolean): void {
     if (dryRun) return;
-    ensureDir(dirname(path));
-    // @iarna/toml's stringify type wants its JsonMap; our object is structurally compatible.
-    writeFileSync(path, TOML.stringify(data as never), "utf8");
+    updateConfigFile("toml", path, data);
   }
 
   /** An ObjectMapCodec over config.toml for the core/object-map engine.
-   * `isPresentButUnparseable` is `() => false`: readToml fail-softs to {} and the
-   * server path has historically coerced/overwritten rather than warn-skip on an
-   * unparseable file — preserved here for byte-identical behavior. */
+   * An unparseable file is reported and left untouched. */
   protected tomlObjectMapCodec(): ObjectMapCodec {
     return {
       parse: (path) => this.readToml(path),
       serialize: (path, data, dryRun) => this.writeToml(path, data, dryRun),
-      isPresentButUnparseable: () => false,
+      isPresentButUnparseable: (path) => isUnparseableConfig("toml", path),
     };
   }
 

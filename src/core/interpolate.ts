@@ -62,6 +62,12 @@ export function hasEnvRef(input: string): boolean {
   return ENV_REF_RE.test(input);
 }
 
+/** Names of the ${env:VAR} references in `value` that resolve to a value from `env`. */
+export function findSetEnvRefs(value: unknown, env: NodeJS.ProcessEnv = process.env): string[] {
+  const names = [...(JSON.stringify(value) ?? "").matchAll(new RegExp(ENV_REF_RE.source, "g"))].map((m) => m[1] as string);
+  return [...new Set(names)].filter((name) => env[name]);
+}
+
 /**
  * Names of every ${env:VAR} reference in a JSON-ish value that
  * {@link resolveEnvRefsDeep} would bake to an EMPTY literal — i.e. the var is
