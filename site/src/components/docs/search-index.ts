@@ -208,7 +208,7 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "vault-npm", title: "Start Agent Vault with npm" },
     { id: "vault-build", title: "Build Vault from source" },
     { id: "vault-private-entry", title: "Save a private API key" },
-    { id: "vault-details", title: "Reuse a key across hosts, edit scopes and manage expiry" },
+    { id: "vault-details", title: "Share a key across hosts, edit scopes and manage expiry" },
     { id: "vault-stdio", title: "Connect Vault MCP over stdio" },
     { id: "vault-terminal", title: "Enter keys in a terminal" },
     { id: "vault-run", title: "Run commands with a credential" },
