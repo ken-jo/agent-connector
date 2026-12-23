@@ -39,7 +39,7 @@ export const releaseStatus = {
   "githubLatest": "v0.9.0",
   "githubReleaseUrl": "https://github.com/ken-jo/agent-connector/releases/tag/v0.9.0",
   "githubPublishedAt": "2026-12-14T08:06:13Z",
-  "githubFetchStatus": "fallback:HTTP 401",
+  "githubFetchStatus": "ok",
   "repoUrl": "https://github.com/ken-jo/agent-connector",
   "githubActionsUrl": "https://github.com/ken-jo/agent-connector/actions",
   "ciWorkflow": {

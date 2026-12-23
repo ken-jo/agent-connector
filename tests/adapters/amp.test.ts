@@ -24,6 +24,7 @@ import { join } from "node:path";
 
 import { parse as parseYaml } from "yaml";
 import { beforeEach, describe, expect, it } from "vitest";
+import { parseJsonc } from "../../src/core/jsonc.js";
 
 import { defineConnector } from "../../src/core/define-connector.js";
 import { ensureDir } from "../../src/core/paths.js";
@@ -716,7 +717,9 @@ describe("amp adapter — settings.json merge safety (regression)", () => {
     const changes = ampAdapter.installServer(ctx);
     expect(changes[0]?.action).toBe("create");
 
-    const cfg = readJson(settingsPath);
+    const text = readFileSync(settingsPath, "utf8");
+    expect(text).toContain("//"); // the user's comment survives
+    const cfg = parseJsonc<any>(text);
     expect(cfg["amp.notifications.enabled"]).toBe(true);
     expect(cfg["amp.mcpServers"]["user-owned"]).toBeTruthy();
     expect(cfg["amp.mcpServers"][DB_ID]).toBeTruthy();

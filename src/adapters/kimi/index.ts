@@ -64,9 +64,9 @@
  * kimi.plugin.json`), not yet surfaced.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import TOML from "@iarna/toml";
 
@@ -99,7 +99,7 @@ import type {
   UserPromptSubmitEvent,
 } from "../../core/types.js";
 import { renderSkillMd } from "../claude-code/render.js";
-import { ensureDir } from "../../core/paths.js";
+import { updateConfigFile } from "../../core/config-text.js";
 import { resolveEnvRefsDeep } from "../../core/interpolate.js";
 import {
   buildHomeBinHookCommand,
@@ -984,11 +984,7 @@ export class KimiAdapter extends BaseAdapter implements Adapter {
 
   private writeToml(path: string, data: KimiConfigToml, dryRun: boolean): void {
     if (dryRun) return;
-    ensureDir(dirname(path));
-    // NOTE: a @iarna/toml parse→stringify round-trip preserves config VALUES but
-    // NOT user comments or the original key ordering/formatting in config.toml.
-    // Values are safe; comments authored by the user are not preserved.
-    writeFileSync(path, TOML.stringify(data as never), "utf8");
+    updateConfigFile("toml", path, data);
   }
 }
 

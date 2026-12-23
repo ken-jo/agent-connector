@@ -49,9 +49,9 @@
  * contract is byte-confirmed this becomes a normal capability addition.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import TOML from "@iarna/toml";
 
@@ -65,7 +65,7 @@ import type {
   ServerDef,
   Transport,
 } from "../../core/types.js";
-import { ensureDir } from "../../core/paths.js";
+import { updateConfigFile } from "../../core/config-text.js";
 import { resolveEnvRefsDeep } from "../../core/interpolate.js";
 import { buildWrappedStdio } from "../../core/spawn.js";
 import { BaseAdapter } from "../base.js";
@@ -195,9 +195,7 @@ export class MistralVibeAdapter extends BaseAdapter implements Adapter {
 
   private writeToml(path: string, data: Record<string, unknown>, dryRun: boolean): void {
     if (dryRun) return;
-    ensureDir(dirname(path));
-    // @iarna/toml's stringify type wants its JsonMap; our object is structurally compatible.
-    writeFileSync(path, TOML.stringify(data as never), "utf8");
+    updateConfigFile("toml", path, data);
   }
 
   // ── MCP server install / uninstall (TOML — ARRAY-OF-TABLES, by `name`) ──────

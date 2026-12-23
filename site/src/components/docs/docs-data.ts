@@ -311,7 +311,7 @@ export const sectionDescription: Record<string, string> = {
   manager:
     "Open the local Harness Manager dashboard to compare MCP servers, skills, hooks and usage. Configure manager-mcp for read-only queries from your agent.",
   vault:
-    "Save API keys through the local Agent Vault window, share aliases with a vault-mcp session and approve one API request, search or server check at a time.",
+    "Save API keys through the local Agent Vault window, let agents run their own commands with a key you allow, and approve API requests and searches.",
   "coverage-confidence":
     "Local usage readers report host-logged exact counts; a few are host-estimated (labeled in the CONFIDENCE column, e.g. Kiro char/4). Five synced platforms (cursor, antigravity, antigravity-cli, trae, warp) are reported as skipped — requires sync — unless a local cache already exists.",
   "embed-cli":

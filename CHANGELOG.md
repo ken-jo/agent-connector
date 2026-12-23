@@ -16,10 +16,19 @@
 
 - Agent Vault keeps one browser tab per session. Requests appear in the tab in view, a hidden tab is replaced, and tabs close when their request or session ends. Before, each request opened another tab.
 - Agents can find the alias of every saved credential. Using one still needs your permission. The Private and Discoverable setting and `vault_request_share` are gone.
+- Install names each environment variable that ends up as plain text in a host config, and creates such a config readable only by the user. Existing files keep their mode.
 
 ### Removed
 
 - The fixed SSH and database checks in `vault_request_access`. Use `agent-vault run` with the usual command line tools. Saved SSH and database credentials keep working.
+
+### Fixed
+
+- Installing or uninstalling a connector keeps the comments, order and layout of the host's JSON, TOML and YAML config. Only the connector's own entries change. A TOML or YAML config that cannot be parsed is now reported and left untouched instead of being replaced.
+- A connector installed with `npx <package> install` keeps working after npm clears its cache. The package and its dependencies are copied to `~/.agent-connector/packages`, and `uninstall --purge` removes the copies with the last connector.
+- Connectors installed at the same time no longer overwrite each other's entries. Commands that change host configs take turns, and each JSON, TOML or YAML config is replaced in one step.
+- Installing a connector built on an older agent-connector no longer downgrades the launcher that all connectors share.
+- `npm:` and archive sources install when the temp directory and the data directory are on different file systems.
 
 ## 0.9.0 — 2026-12-14
 

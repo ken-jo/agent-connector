@@ -60,6 +60,20 @@ export function versionOfCliEntry(cliEntry: string): string | null {
   return null;
 }
 
+/** True when release `a` comes after `b`. Anything that is not a version is never newer. */
+export function isNewerVersion(a: string, b: string): boolean {
+  const parse = (version: string) => /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(version);
+  const [x, y] = [parse(a), parse(b)];
+  if (!x || !y) return false;
+  for (let i = 1; i <= 3; i++) {
+    if (x[i] !== y[i]) return Number(x[i]) > Number(y[i]);
+  }
+  const [pre, other] = [x[4], y[4]];
+  if (pre === other) return false;
+  if (pre === undefined || other === undefined) return pre === undefined;
+  return pre.localeCompare(other, "en", { numeric: true }) > 0;
+}
+
 /**
  * The CLI entry a home-bin launcher execs, parsed from the launcher text that
  * ensureHomeBin writes (`exec "<node>" "<cli>" "$@"` on POSIX, `"<node>" "<cli>" %*`

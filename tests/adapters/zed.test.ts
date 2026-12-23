@@ -43,6 +43,7 @@ import zedAdapter from "../../src/adapters/zed/index.js";
 import { buildCtx, freshProject, isolateEnv, HOME_BIN } from "../support/env.js";
 import { createAdapterSuite } from "../support/adapter-suite.js";
 import { readJson, splitFrontmatter } from "../support/fs.js";
+import { parseJsonc } from "../../src/core/jsonc.js";
 
 // ── shared skills-surface fixtures ───────────────────────────────────────────
 
@@ -385,7 +386,9 @@ describe("JSONC clobber: zed settings.json with a // comment + sibling key", () 
     const changes = zedAdapter.installServer(ctx);
     expect(changes[0]?.action).toBe("create");
 
-    const cfg = readJson(settingsPath);
+    const text = readFileSync(settingsPath, "utf8");
+    expect(text).toContain("//"); // the user's comment survives
+    const cfg = parseJsonc<any>(text);
     // The unrelated sibling key SURVIVES (before the fix it was clobbered to {}).
     expect(cfg.theme).toBe("Ayu Dark");
     // The user's own context server SURVIVES.
