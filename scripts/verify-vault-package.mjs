@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -49,6 +49,10 @@ function command(bin, ...args) {
 }
 
 function checkMcp(version, bin, ...args) {
+  checkServer(version, ...command(bin, ...args));
+}
+
+function checkServer(version, executable, args) {
   const messages = [
     { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {},
       clientInfo: { name: "vault-package-test", version: "1" } } },
@@ -57,35 +61,69 @@ function checkMcp(version, bin, ...args) {
     { id: 3, method: "tools/call", params: { name: "vault_search", arguments: { query: "" } } },
   ];
   const input = messages.map(row => JSON.stringify({ jsonrpc: "2.0", ...row }) + "\n").join("");
-  const output = execFileSync(...command(bin, ...args), { ...options, input });
+  const output = execFileSync(executable, args, { ...options, input });
   const replies = output.trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(replies.map(r => r.id), [1, 2, 3]);
   const [hello, list, search] = replies.map(r => r.result);
   assert.deepEqual(hello.serverInfo, { name: "agent-vault", version });
   assert.deepEqual(list.tools.map(t => t.name).sort(), [
-    "vault_open", "vault_request_access", "vault_request_authentication", "vault_request_save", "vault_request_share", "vault_request_status",
+    "vault_open", "vault_request_access", "vault_request_api", "vault_request_authentication", "vault_request_program", "vault_request_save", "vault_request_status",
     "vault_run_action", "vault_search",
   ]);
   const authentication = list.tools.find(t => t.name === "vault_request_authentication");
   const access = list.tools.find(t => t.name === "vault_request_access").inputSchema;
-  assert.deepEqual(access.properties.action.enum, ["ssh-disk", "ssh-service", "db-check", "db-count", "db-nulls"]);
-  assert.deepEqual(Object.keys(access.properties).sort(), ["action", "column", "itemId", "query", "service", "table"]);
+  assert.deepEqual(Object.keys(access.properties).sort(), ["itemId", "query"]);
   assert.equal(access.additionalProperties, false);
-  const sharing = list.tools.find(t => t.name === "vault_request_share").inputSchema;
-  assert.deepEqual(Object.keys(sharing.properties), ["alias"]);
-  assert.equal(sharing.additionalProperties, false);
+  const api = list.tools.find(t => t.name === "vault_request_api").inputSchema;
+  assert.deepEqual(Object.keys(api.properties).sort(), ["body", "headers", "itemId", "method", "url"]);
+  assert.equal(api.additionalProperties, false);
+  const program = list.tools.find(t => t.name === "vault_request_program").inputSchema;
+  assert.deepEqual(Object.keys(program.properties), ["alias", "program"]);
+  assert.equal(program.additionalProperties, false);
   const prefill = list.tools.find(t => t.name === "vault_request_save").inputSchema.properties.prefill;
   assert.equal(prefill.additionalProperties, false);
   assert.deepEqual(prefill.required, ["kind"]);
   assert.deepEqual(Object.keys(prefill.properties).sort(), [
-    "database", "engine", "expiresOn", "host", "kind", "port", "scopes", "tags", "url", "username",
+    "api", "database", "engine", "expiresOn", "host", "kind", "port", "programs", "scopes", "tags", "url", "username",
   ]);
   assert.deepEqual(authentication.inputSchema.required, ["itemId"]);
   assert.deepEqual(Object.keys(authentication.inputSchema.properties), ["itemId"]);
   assert.equal(authentication.inputSchema.additionalProperties, false);
   assert.equal(search.isError, locked);
   if (locked) assert.match(search.content[0].text, /vault locked/i);
-  else assert.deepEqual(JSON.parse(search.content[0].text), []);
+  else {
+    // Any session finds an alias. Its prefix must start this installed copy.
+    const items = JSON.parse(search.content[0].text);
+    assert.deepEqual(items.map(item => item.alias), existsSync(index) ? ["fixture"] : []);
+    for (const item of items) assert.match(item.run, /^(?:agent-vault|node ".+\/dist\/cli\.js") run --session session-[0-9a-f]{16} --env NAME=fixture --$/);
+  }
+}
+
+// Hosts copy a plugin into their own cache and expand only the root token.
+// Run from a relocated copy so a path from this machine cannot go unnoticed.
+function checkPlugin(version) {
+  const plugin = join(root, "plugin cache", "agent-vault");
+  cpSync(installed, plugin, { recursive: true });
+  const read = path => JSON.parse(readFileSync(join(plugin, path), "utf8"));
+  const claude = read(".claude-plugin/plugin.json");
+  const portable = read("plugin.json");
+  for (const [host, manifest, servers, token] of [
+    ["Claude Code", claude, claude.mcpServers, "${CLAUDE_PLUGIN_ROOT}"],
+    ["Agent Plugins", portable, read("mcp.json").mcpServers, "${PLUGIN_ROOT}"],
+  ]) {
+    assert.equal(manifest.name, "agent-vault", host);
+    assert.equal(manifest.version, version, host + " plugin version must match package.json");
+    assert.deepEqual(Object.keys(servers), ["agent-vault"], host);
+    const { command: executable, args } = servers["agent-vault"];
+    assert.equal(executable, "node", host);
+    assert.deepEqual(args, [token + "/dist/mcp.js"], host);
+    checkServer(version, process.execPath, args.map(arg => arg.replace(token, plugin)));
+  }
+  for (const path of [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"]) {
+    const { name, plugins } = read(path);
+    assert.equal(name, "ken-jo", path);
+    assert.deepEqual(plugins.map(p => [p.name, p.source]), [["agent-vault", "./"]], path);
+  }
 }
 
 async function checkUI() {
@@ -107,19 +145,24 @@ async function checkUI() {
         assert((await response.text()).length > 0, path);
       }
       assert.equal((await request("/api/vault")).status, 403);
-      const headers = { "X-AC-Local": launch, Origin: origin, "Content-Type": "application/json" };
+      const redeem = page => request("/api/launch", { method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: launch, page: page.repeat(64) }) });
+      const { token } = await (await redeem("a")).json();
+      const headers = { "X-AC-Local": token, Origin: origin, "Content-Type": "application/json" };
       assert.equal((await request("/api/inventory", { headers })).status, 404);
       const state = await (await request("/api/vault", { headers })).json();
       assert.equal(state.manager, false);
       assert.equal(state.protection.locked, locked);
       if (locked) {
-        assert.deepEqual(Object.keys(state).sort(), ["manager", "protection"]);
+        assert.deepEqual(Object.keys(state).sort(), ["manager", "open", "protection"]);
         assert.equal(state.protection.minutes, 15, "Existing policy must survive the upgrade");
         const response = await request("/api/vault/create", { method: "POST", headers, body: "{}" });
         assert.equal(response.status, 423);
       } else {
         assert.equal(state.items[0].alias, "fixture");
       }
+      assert.equal((await redeem("b")).status, 403, "A launch link must work once");
+      assert.equal((await request("/api/vault", { headers })).status, 403);
       return;
     }
     assert.fail("Vault exited without a local UI");
@@ -223,6 +266,14 @@ try {
   checkMcp(candidate.version, "agent-vault", "mcp");
   checkMcp(candidate.version, "agent-vault-mcp");
   console.log("PASS offline install, MCP config and both entry points", candidate.version, candidate.size, "bytes");
+
+  const unasked = spawnSync(...command("agent-vault", "run", "--env", "FIXTURE=fixture", "--", process.execPath, "--version"), options);
+  assert.equal(unasked.status, 1);
+  assert.equal(unasked.stdout, "", "A command must not start without its key");
+  assert.match(unasked.stderr, /No agent session has Vault open/);
+
+  checkPlugin(candidate.version);
+  console.log("PASS relocated Claude Code and Agent Plugins servers");
 
   // A synthetic predecessor exercises npm replacement and an existing family
   // index, without claiming compatibility with an unreleased older binary.

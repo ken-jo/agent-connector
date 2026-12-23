@@ -464,7 +464,9 @@ function isZipBuffer(buf: Buffer): boolean {
  * first and fall back to `tar -xf` (bsdtar on macOS/Windows reads zip natively).
  */
 function extractArchiveBuffer(buf: Buffer, dest: string): void {
-  const work = join(tmpdir(), `ac-src-${process.pid}-${Date.now()}`);
+  // Beside `dest`, not in the temp dir: that may be another file system, where
+  // the final rename is impossible.
+  const work = `${dest}.tmp-${process.pid}-${Date.now()}`;
   mkdirSync(work, { recursive: true });
   const zip = isZipBuffer(buf);
   const archiveName = zip ? "source.zip" : "source.tar.gz";

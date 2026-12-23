@@ -49,6 +49,7 @@ import {
   saveConfigPatchLedger,
 } from "../core/config-patch-ledger.js";
 import { deleteJsonLeaf, readJsonLeaf, writeJsonLeaf } from "../core/json-leaf.js";
+import { updateConfigFile } from "../core/config-text.js";
 import { backupsDir, ensureDir, firstSymlinkInPath } from "../core/paths.js";
 import { parseJsonc } from "../core/jsonc.js";
 import {
@@ -1058,8 +1059,7 @@ export abstract class BaseAdapter implements Adapter {
     if (symlink !== null) {
       throw new Error(`${basename(path)} skipped: symbolic link in path (${symlink})`);
     }
-    ensureDir(dirname(path));
-    writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+    updateConfigFile("json", path, data);
   }
 
   /**

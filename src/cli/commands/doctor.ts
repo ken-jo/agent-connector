@@ -36,7 +36,7 @@ import { OAuthError, loginSecretNames, loginStatus } from "../../core/oauth/inde
 import { dataRoot, homeBinPath } from "../../core/paths.js";
 import { SecretError, findSecretRefs, openSecretStore } from "../../core/secrets.js";
 import type { SecretListEntry, SecretStore } from "../../core/secrets.js";
-import { cliEntryOfLauncher, resolveOwnVersion, versionOfCliEntry } from "../../core/version.js";
+import { cliEntryOfLauncher, isNewerVersion, resolveOwnVersion, versionOfCliEntry } from "../../core/version.js";
 import { probeStdioServer } from "../../runtime/probe.js";
 import { explainHooks } from "../../sdk/test-harness.js";
 import type { HookEventVerdict } from "../../sdk/test-harness.js";
@@ -207,6 +207,9 @@ function frameworkChecks(entries: ConnectorEntry[]): TaggedResult[] {
           fix,
           fixable: true,
         });
+      } else if (isNewerVersion(target, own)) {
+        // Shared by every connector: a newer release installed it, and it stays.
+        push({ check: "agent-connector: home-bin version", status: "pass", message: `${target} (newer than this CLI, ${own})` });
       } else if (target !== own) {
         push({
           check: "agent-connector: home-bin version",

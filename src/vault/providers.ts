@@ -12,8 +12,9 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-// Only reviewed, built-in actions can use keys. The endpoint, authentication
-// header and allowed response fields all belong to the same implementation.
+// A built-in action fixes the endpoint, authentication header and allowed
+// response fields. Keys for any other service use the address set by the user
+// and an individually reviewed request. See api.ts.
 const braveSearch: SearchOperation = {
   label: "Web search",
   endpoint: "https://api.search.brave.com/res/v1/web/search",
@@ -34,10 +35,10 @@ const braveSearch: SearchOperation = {
   },
 };
 
-// A new service must explicitly opt into an operation. Storage-only entries
-// have no transport, including when their alias is shared with a session.
+// A generic key has no built-in operation. Without an approved address it has
+// no transport, including when its alias is shared with a session.
 const providers = {
-  generic: { label: "Storage only", search: null },
+  generic: { label: "Any service", search: null },
   "brave-search": { label: "Brave Search", search: braveSearch },
   totp: { label: "Authenticator", search: null },
 } satisfies Record<string, { label: string; search: SearchOperation | null }>;

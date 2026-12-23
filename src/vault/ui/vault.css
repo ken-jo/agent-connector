@@ -2,15 +2,11 @@
 .count.pending,.warning { color:var(--warn) }
 #manager { margin-top:30px; border-top:1px solid var(--edge); border-radius:0 }
 main { max-width:1190px }
-#summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
-#summary button { padding:19px 22px; justify-content:space-between; border-radius:16px; border-color:var(--edge); color:var(--muted) }
-#summary button[aria-pressed=true] { background:var(--wash); color:var(--accent); border-color:var(--accent) }
-#summary button:hover { border-color:var(--accent) }
-#summary strong { font-size:28px; letter-spacing:-.05em; font-variant-numeric:tabular-nums }
 #context,.line,.buttons { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
 #context a { margin-left:auto }
 .deadline { font:13px var(--mono); font-variant-numeric:tabular-nums }
-#fields .deadline { color:var(--warn) }
+#lock-request { color:var(--warn); font-variant-numeric:tabular-nums }
+#modal .deadline { color:var(--warn); white-space:nowrap; padding:4px 9px; border-radius:7px; background:color-mix(in srgb,var(--warn) 10%,var(--panel)) }
 #help summary { cursor:pointer; font-weight:550; color:var(--accent) }
 #help p { max-width:78ch; margin-top:12px }
 #results { padding-bottom:10px; margin-bottom:-16px; border-bottom:1px solid var(--edge) }
@@ -18,7 +14,6 @@ main { max-width:1190px }
 #fields dl { background:var(--soft); border-radius:12px; padding:15px }
 #fields label small { font-weight:400; line-height:1.5 }
 #fields .check { padding:14px; border-radius:12px; background:var(--wash) }
-form:has(.key-entry) #fields>button.danger { background:transparent; border-color:transparent; padding:0; justify-self:start }
 .tools { display:flex; align-items:center; gap:12px }
 .tools:has(.search[hidden]) { display:none }
 .search { position: relative; flex: 1 1 26rem; display:flex; align-items:center; color: var(--muted) }
@@ -41,13 +36,34 @@ dialog { background: var(--panel); border: 1px solid var(--edge); border-radius:
 .item button { font-size: .92rem; padding: 7px 12px }
 .item.request { grid-template-columns:minmax(0,1fr) auto auto }
 .item.activity { grid-template-columns: 1.2fr 1fr 1fr }
-dialog { padding: 0; width: min(490px,93vw); max-height: 92dvh; color: inherit; box-shadow: 0 24px 100px #0007 }
+dialog { padding: 0; width: min(560px,93vw); max-height: 92dvh; color: inherit; box-shadow: 0 24px 100px #0007; overflow: hidden }
+/* The title and the buttons stay put. Only the content between them scrolls. */
+dialog[open],#editor { display: flex; flex-direction: column }
+#editor { flex: 1; min-height: 0; padding: 0 }
+#modal header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 22px 26px 12px }
+#modal h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; outline: none }
+#close { width: 34px; min-height: 34px; padding: 0; margin-right: -6px; border-color: transparent; background: none; color: var(--muted) }
 dialog::backdrop { background: #070511ad; backdrop-filter: blur(5px) }
 form { padding: 26px }
-#fields { margin: 18px 0; display: grid; gap: 16px; grid-template-columns: minmax(0,1fr) }
+#fields { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px 26px 22px; display: grid; align-content: start; gap: 16px; grid-template-columns: minmax(0,1fr) }
+#fields h3 { margin: 4px 0 -6px }
+#fields pre { margin: 0 }
+.more .buttons { box-shadow: 0 -12px 16px -12px #17052938 }
+#fields .actions { display: flex; flex-wrap: wrap; gap: 10px }
+#fields .actions button { flex: 1; white-space: nowrap }
+#form-error { margin: 0 26px 14px }
 #fields label { display: grid; gap: 7px; font-weight: 550 }
 #fields input,#fields select { width: 100%; font-weight: 400 }
-.buttons { justify-content: flex-end; flex-wrap: wrap; margin-top: 21px }
+.buttons { justify-content: flex-end; flex-wrap: wrap; padding: 14px 26px; border-top: 1px solid var(--edge) }
+.buttons button { white-space: nowrap }
+#aside { display: flex; margin-right: auto }
+#aside:empty,#extra:empty { display: none }
+/* An arrow joined to the confirming button. Its one choice opens above the footer. */
+#extra { position: relative; display: flex; margin-left: -9px }
+.buttons:has(#more) #submit { border-radius: 10px 0 0 10px }
+#more { border-radius: 0 10px 10px 0; padding: 9px 8px }
+#more[aria-expanded=true] svg { transform: rotate(180deg) }
+#more-choice { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 1; width: max-content; max-width: none; box-shadow: 0 8px 28px #17052933 }
 .line { justify-content: space-between; flex-wrap: wrap }
 .line span { overflow-wrap: anywhere }
 .line button { padding: 6px 10px }
@@ -66,7 +82,6 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
   .item.activity .when { grid-row: auto }
   .item small { margin-top: 0 }
 
-  .buttons button { flex: 1 }
 
 }
 #fields .check { display: flex; align-items: flex-start; gap: 11px; font-weight: 400; overflow-wrap: anywhere }
@@ -79,9 +94,6 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
 #modal .line .caller { font: .84rem var(--mono) }
 
 @media(max-width:720px) {
-  #summary { gap:6px }
-  #summary button { flex-direction:column-reverse; padding:12px 3px; font-size:12px; gap:2px; border-radius:12px }
-  #summary strong { font-size:23px }
   .heading { gap:16px }
   .heading p { font-size:14px }
   .item,.item.activity { padding-inline:0 }
@@ -89,8 +101,18 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
   .item.request>div:first-child { grid-column:1/-1 }
   .tools select { flex:1 }
   #fields input:not([type=checkbox]) { font-size:16px }
-  .buttons { position:sticky; bottom:0; padding:10px 0; background:var(--panel) }
-  form { padding:18px 18px 6px }
+  #modal header { padding:18px 18px 10px }
+  #fields { padding-inline:18px }
+  #form-error { margin-inline:18px }
+  /* The confirming action takes its own row. Refusing and leaving share the next. */
+  .buttons { flex-wrap:wrap; padding:12px 18px }
+  .buttons button { flex:1 }
+  #aside { display:contents }
+  #submit,#extra { order:-1 }
+  .buttons #more { flex:none }
+  #submit { flex-basis:100% }
+  .buttons:has(#more) #submit { flex-basis:calc(100% - 60px) }
+  .buttons #more-choice { flex:none }
 }
 .key-details { background:var(--soft); border-radius:12px; padding:12px 14px }
 .key-details summary { cursor:pointer; font-weight:600; color:var(--accent) }
@@ -125,3 +147,6 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
 #fields .credential-fields input[type=file] { padding:9px; font-size:13px }
 #fields label[hidden] { display:none }
 @media (max-width:380px) { .host-port { grid-template-columns:minmax(0,1fr) 76px; gap:8px } }
+#still-open { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:14px }
+#still-open[hidden] { display:none }
+#still-open button { flex:none }

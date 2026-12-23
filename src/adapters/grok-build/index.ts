@@ -106,8 +106,8 @@
  *     these format to a bare exit-0 passthrough.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import TOML from "@iarna/toml";
 
@@ -123,7 +123,7 @@ import type {
   ServerDef,
   SubagentDef,
 } from "../../core/types.js";
-import { ensureDir } from "../../core/paths.js";
+import { isUnparseableConfig, updateConfigFile } from "../../core/config-text.js";
 import { grokBuildConfigHome } from "../../core/host-paths.js";
 import { resolveEnvRefsDeep } from "../../core/interpolate.js";
 import {
@@ -433,18 +433,16 @@ export class GrokBuildAdapter extends BaseAdapter {
 
   private writeToml(path: string, data: Record<string, unknown>, dryRun: boolean): void {
     if (dryRun) return;
-    ensureDir(dirname(path));
-    // @iarna/toml's stringify type wants its JsonMap; our object is structurally compatible.
-    writeFileSync(path, TOML.stringify(data as never), "utf8");
+    updateConfigFile("toml", path, data);
   }
 
-  /** ObjectMapCodec over config.toml, mirroring codex: readToml fail-softs to
-   *  {} so a corrupt file coerces rather than warn-skipping. */
+  /** ObjectMapCodec over config.toml, mirroring codex: an unparseable
+   *  file is reported and left untouched. */
   private tomlObjectMapCodec(): ObjectMapCodec {
     return {
       parse: (path) => this.readToml(path),
       serialize: (path, data, dryRun) => this.writeToml(path, data, dryRun),
-      isPresentButUnparseable: () => false,
+      isPresentButUnparseable: (path) => isUnparseableConfig("toml", path),
     };
   }
 

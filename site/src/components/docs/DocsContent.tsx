@@ -4746,22 +4746,22 @@ export function VaultGuide() {
   return (
     <DocSection id="vault" eyebrow="Agent user" title="Agent Vault">
       <Lead>
-        Store credentials on this computer. Review each alias request and
-        approve individual actions without giving your agent the secret.
+        Store credentials on this computer. Your agent runs its own commands with
+        them, and Vault keeps the values out of the conversation.
       </Lead>
       <LocalSetup page="vault" />
       <H3 id="vault-private-entry">Save a credential privately</H3>
       <Steps>
         <Steps.Item title="Choose a service" noAnchor>
           Select <strong>Add credential</strong>. Pick an API key, token, SSH login, SSH private key,
-          web account or database. Web accounts are for storage only.
+          web account or database.
         </Steps.Item>
         <Steps.Item title="Name the key" noAnchor>
-          Pick an alias that you can share, such as <C>work-search</C>. Enter the value only in the masked key field.
+          Pick an alias that agents may see, such as <C>work-search</C>. Enter the value only in the masked key field.
         </Steps.Item>
         <Steps.Item title="Save on this computer" noAnchor>
           Vault stores the value in macOS Keychain, Linux Secret Service or Windows Credential Manager.
-          A private save leaves the alias hidden from agents.
+          Agents can find the alias, never the value.
         </Steps.Item>
       </Steps>
       <H3 id="vault-details">Manage details and reuse a key</H3>
@@ -4772,10 +4772,8 @@ export function VaultGuide() {
       </P>
       <P>
         Saved a key in OMP? In Claude Code or Codex on the same computer, use the same
-        OS account and Vault data directory. Ask the agent to call <C>vault_request_share</C> with
-        the alias. Choose <strong>Allow once</strong>, <strong>Allow for this session</strong> or
-        <strong> Deny request</strong> in the local window. No need to enter the key again.
-        Sharing the alias does not configure model authentication.
+        OS account and Vault data directory. The agent finds the alias there too. No need to
+        enter the key again. Saved keys do not configure model authentication.
       </P>
       <LocalStdio page="vault" />
       <H3 id="vault-terminal">Enter keys in a terminal</H3>
@@ -4786,26 +4784,34 @@ export function VaultGuide() {
         the hidden value and press Enter. Ctrl+C cancels a prompt or exits
         while idle. To save independently, run <C>node dist/cli.js vault add work-api</C>.
       </P>
-      <H3 id="vault-approvals">Approve a single search</H3>
+      <H3 id="vault-run">Run commands with a credential</H3>
       <P>
-        Each <C>vault-mcp</C> process has its own session. Use the browser window
-        it opens for sharing and approvals. The standalone Vault can manage the
-        stored keys independently. Sharing and search approvals need a local desktop browser.
+        The agent writes the command it would write anyway and leaves the key to Vault, for example{" "}
+        <C>agent-vault run --env PGPASSWORD=shop-db -- psql …</C>. It gets the exact prefix from{" "}
+        <C>vault_search</C>. The first time a session uses a credential, you see the program and
+        command. Choose <strong>Allow until Vault locks</strong> or, behind the arrow,{" "}
+        <strong>Allow for this session</strong> to keep only that credential open after the
+        automatic lock. Later commands do not ask again.
       </P>
       <P>
-        After approval, the first <C>vault_request_status</C> check returns an item reference.
-        A one-time reference allows one follow-up request before expiry. Only session grants
-        appear in <C>vault_search</C>. Locking, revocation or session exit ends that sharing.
-        For registration, <C>vault_request_save</C> can suggest public details using <C>prefill</C>.
+        <strong>Only for program</strong> optionally limits a credential to names such as <C>psql</C>.
+        If another program needs it, the agent calls <C>vault_request_program</C> and you edit the list.
+        An allowed program receives the value in its environment. Vault hides it in the output,
+        but cannot control what that program does with it.
+      </P>
+      <H3 id="vault-approvals">Approve a single request</H3>
+      <P>
+        Each <C>vault-mcp</C> process has its own session and one browser tab. The standalone Vault
+        can manage the stored keys independently. Requests need a local desktop browser.
+        To add a credential, <C>vault_request_save</C> can suggest public details using <C>prefill</C>.
         Review them locally and enter the secret yourself.
       </P>
       <P>
-        For SSH or a supported database, <C>vault_request_access</C> opens the saved
-        destination and exact command or SQL in <strong>Approvals</strong>. Check the
-        SSH host fingerprint or database TLS settings. Each approval allows one{" "}
-        <C>vault_run_action</C> attempt. SSH returns disk usage or a systemd service
-        state. PostgreSQL, MySQL and MariaDB return a connection check, row count
-        or NULL count. The agent never receives raw rows or a shell.
+        To use an API key with any service, open <strong>Manage → Edit details</strong> and set
+        its HTTPS <strong>API address</strong> and how the service expects the key. The agent calls{" "}
+        <C>vault_request_api</C> and you review the exact method, URL, headers and body. Vault adds
+        the key and only sends it to that address. The agent receives the status and reply text
+        with the key removed. Redirects are not followed.
       </P>
       <P>
         For a Brave Search key, <C>vault_request_access</C> asks you to review
@@ -4815,8 +4821,9 @@ export function VaultGuide() {
         query and authentication header. The agent receives titles and URLs.
       </P>
       <P>
-        Review decisions in <strong>Activity</strong>. In <strong>Credentials</strong>,
-        revoke alias visibility, replace a value or delete the local entry.
+        Review decisions and the work they covered in <strong>Activity</strong>. It leaves out keys,
+        query values, bodies and replies. In <strong>Credentials</strong>,
+        revoke a session, replace a value or delete the local entry.
         To invalidate a key at its provider, revoke it there too. Vault has no
         MCP tool for retrieving key values. Other software with control of this
         OS account remains outside this boundary.

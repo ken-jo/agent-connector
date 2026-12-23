@@ -309,10 +309,10 @@ Distilled from the union of platform behaviors (report §3).
   knob only when **≥3 hosts** ship an analog — the same bar as hook-event
   promotion (`statusline` is the first graduated example: previously a
   configPatch key, now a reserved first-class surface).
-  **Format-preservation requirements for future hosts:** VS Code JSONC must use
-  `jsonc-parser` modify/applyEdits and Codex `config.toml` must use an
-  anchored section/line edit —
-  `core/toml.ts`'s parse/stringify round-trip destroys comments/ordering and
+  **Format preservation:** host configs are changed through
+  `core/config-text.ts`, which edits only what differs and verifies the result
+  by parsing it. A bare `core/toml.ts` parse/stringify round-trip destroys
+  comments/ordering and
   is **BANNED for configPatch**. **Explicitly NOT configPatch targets:**
   `statusLine` (→ statusline surface; raw configPatch targeting `statusLine` or
   `statusLine.*` throws `ConnectorConfigError` — declare it via

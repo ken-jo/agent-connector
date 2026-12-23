@@ -6,6 +6,11 @@ export interface KeyDetails {
   scopes: string[];
 }
 
+export const kindLabels: Record<KeyDetails["kind"], string> = {
+  "api-key": "API key", pat: "Personal access token", token: "Access token", "ssh-login": "SSH login",
+  "ssh-key": "SSH private key", account: "Account login", database: "Database",
+};
+
 export function expired(details?: KeyDetails) {
   return !!details?.expiresOn && details.expiresOn <= new Date().toISOString().slice(0, 10);
 }

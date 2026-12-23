@@ -46,13 +46,22 @@ try {
     };
     await assert.rejects(call("vault_search"), /locked/);
     await store.protection.unlock();
-    assert.deepEqual(await call("vault_search"), []);
-    store.grant(item.id, session.caller);
-    assert.deepEqual(await call("vault_search"), [{ id: item.id, alias: "sample", provider: "brave-search" }]);
+    const [{ run: prefix, ...found }] = await call("vault_search");
+    assert.deepEqual(found, { id: item.id, alias: "sample", provider: "brave-search" });
+    assert(prefix.includes(session.caller));
     const { requestId } = await call("vault_request_access", { itemId: item.id, query: "test" });
     session.decide(requestId, true);
     assert.equal((await call("vault_run_action", { requestId })).results[0].title, "Example");
     await assert.rejects(call("vault_run_action", { requestId }), /invalid-request/);
+    const command = { aliases: ["sample"], program: "example", path: "/usr/bin/example", command: "example" };
+    const running = session.run(command, new AbortController().signal);
+    while (!session.pending().length) await new Promise(resolve => setTimeout(resolve, 20));
+    const [first] = session.pending();
+    session.open({ requestId: first.id, revision: first.updatedAt, scope: "session" });
+    assert((await running).secrets[0] === key);
+    // Allowed for the session, so this key alone outlasts the automatic lock.
+    store.protection.invalidate();
+    assert((await session.run(command, new AbortController().signal)).secrets[0] === key);
     session.close();
     store.protection.close();
     assert.deepEqual(owner.list()[0].grants, []);
@@ -68,7 +77,7 @@ try {
   owner.delete(item.id);
   assert.deepEqual(owner.list(), []);
   owner.protection.close();
-  console.log("PASS disposable macOS Keychain, two independent MCP sessions, rotation, deletion, no fixture values in outputs or indexes");
+  console.log("PASS disposable macOS Keychain, two independent MCP sessions, a command across the automatic lock, rotation, deletion, no fixture values in outputs or indexes");
 
   const device = process.argv.includes("--device");
   let prompts = 0;
@@ -79,10 +88,13 @@ try {
   const local = await startLocalHttp({ mode: "vault-mcp", store: authStore, open: async () => {} });
   const auth = local.requests;
   const { origin, hash } = new URL(local.url);
+  const { token } = await (await fetch(origin + "/api/launch", { method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ code: new URLSearchParams(hash.slice(1)).get("launch"), page: "0".repeat(64) }) })).json();
   const post = async (verb, body) => {
     const response = await fetch(origin + "/api/vault/" + verb, {
       method: "POST", headers: { Origin: origin, "Content-Type": "application/json",
-        "X-AC-Local": new URLSearchParams(hash.slice(1)).get("launch") },
+        "X-AC-Local": token },
       body: JSON.stringify(body),
     });
     assert.equal(response.status, 200, verb);
@@ -95,17 +107,7 @@ try {
     assert(firstDisplay?.token);
     const account = authStore.create("Example", "totp", seed);
     const runTool = (name, args) => auth.tools().find(tool => tool.name === name).run(args);
-    const share = async (item, duration) => {
-      const { requestId } = await runTool("vault_request_share", { alias: item.alias });
-      await post("share", { requestId, id: item.id, revision: item.updatedAt, duration });
-      const receipt = await runTool("vault_request_status", { requestId });
-      assert.equal(receipt.duration, duration);
-      return receipt.itemId;
-    };
-    const itemId = await share(account, "once");
-    assert.deepEqual(await runTool("vault_search", {}), []);
-    const request = await runTool("vault_request_authentication", { itemId });
-    assert.throws(() => runTool("vault_request_authentication", { itemId }), /not-available/);
+    const request = await runTool("vault_request_authentication", { itemId: account.id });
     const view = await post("show-code", { requestId: request.requestId, unlockToken: firstDisplay.token });
     assert.equal(prompts, 1);
     assert(/^\d{6}$/.test(view.code));
@@ -131,11 +133,12 @@ try {
       const record = { connection: profile, ...(kind === "ssh-key" ? { privateKey, passphrase: secret } : { password: secret }) };
       const details = { kind, tags: ["example"], scopes: [] };
       await post("create", { requestId, provider: "generic", alias, value: record, details });
-      assert.deepEqual(await runTool("vault_search", {}), []);
-      await share(authStore.list()[0], "session");
       const [saved] = authStore.list();
       const query = await runTool("vault_search", {});
-      assert.deepEqual(query, [{ alias, id: saved.id, provider: "generic" }]);
+      assert.deepEqual(query.map(({ run, ...row }) => row), [{ alias, id: saved.id, provider: "generic" }]);
+      // Saving for the session lets it run programs with the credential.
+      const { secrets } = await auth.run({ aliases: [alias], program: "example", path: "/usr/bin/example", command: "example" }, new AbortController().signal);
+      assert(secrets[0] === (kind === "ssh-key" ? privateKey : secret));
       assert.deepEqual(await runTool("vault_request_status", { requestId }), { state: "saved" });
       const projection = await post("connection", { id: saved.id, revision: saved.updatedAt });
       assert.deepEqual(projection, { ok: true, connection: profile });
@@ -145,7 +148,7 @@ try {
       authStore.delete(saved.id);
     }
     assert.equal(Object.keys(JSON.parse(readFileSync(join(dir, "vault", "secrets", "agent-vault.index.json"), "utf8")).entries).length, 0);
-    console.log("PASS four credential profiles, multi-part SSH fixture, private connection review, metadata isolation and deletion");
+    console.log("PASS four credential profiles, multi-part SSH fixture, private connection review, commands, metadata isolation and deletion");
   } finally {
     local.close();
     authStore.protection.close();
