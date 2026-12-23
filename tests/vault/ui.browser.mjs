@@ -54,7 +54,8 @@ async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
     }
     if (pathname.startsWith("/api/vault")) assert.equal(request.headers()["x-ac-local"], "session");
     if (pathname === "/api/vault") {
-      if (api.offline) return route.fulfill({ status: 403, json: { error: "invalid-session" } });
+      if (api.ended) return route.fulfill({ status: 403, json: { error: api.ended } });
+      if (api.offline) return route.abort("connectionrefused");
       return route.fulfill({ json: protection.locked ? { manager: false, protection } : vault });
     }
     if (!pathname.startsWith("/api/vault/")) return route.abort();
@@ -533,4 +534,60 @@ test("activity shows and searches what was done", async t => {
   await page.locator("#search").fill("api.example.test");
   assert.equal(await page.locator(".item.activity").count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+});
+
+test("retrying a closed Vault reports each attempt and how to reopen it", async t => {
+  const api = await fixture(t, { width: 320 });
+  const { page } = api;
+  await api.open();
+  await page.locator("#workspace").waitFor();
+  api.offline = true;
+  await page.locator("#refresh").click();
+  await page.locator("#retry").waitFor();
+  assert.match(await page.locator("#offline-help").textContent(), /closed or restarted.*cannot reconnect.*reopen Vault/i);
+  assert.equal(await page.locator("#retry-status").textContent(), "");
+  await page.locator("#retry").click();
+  await page.getByText(/Still not connected\. Attempt 1 at /).waitFor();
+  await page.locator("#retry").click();
+  await page.getByText(/Still not connected\. Attempt 2 at /).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "retry");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  api.offline = false;
+  await page.locator("#retry").click();
+  await page.locator("#workspace").waitFor();
+  api.offline = true;
+  await page.locator("#refresh").click();
+  await page.locator("#retry").waitFor();
+  assert.equal(await page.locator("#retry-status").textContent(), "");
+});
+
+test("a click during a slow check still reports its result", async t => {
+  const api = await fixture(t);
+  const { page } = api;
+  api.offline = true;
+  await api.open();
+  await page.locator("#retry").waitFor();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(base + "/api/vault", async route => { await held; await route.abort("connectionrefused"); });
+  const started = page.waitForRequest(base + "/api/vault");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await started;
+  await page.locator("#retry").click();
+  await page.getByText("Trying to connect…").waitFor();
+  release();
+  await page.getByText(/Still not connected\. Attempt 1 at /).waitFor();
+});
+
+test("an ended session offers no retry that cannot work", async t => {
+  for (const code of ["invalid-session", "invalid-launch", "launch-reused"]) {
+    const api = await fixture(t);
+    const { page } = api;
+    api.ended = code;
+    await api.open();
+    await page.getByRole("heading", { name: "This window has ended" }).waitFor();
+    assert.equal(await page.locator("#retry").isVisible(), false);
+    assert.match(await page.locator("#offline-help").textContent(), /Reopen Vault/);
+    await assertClean(page);
+  }
 });

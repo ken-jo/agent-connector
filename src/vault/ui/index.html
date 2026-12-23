@@ -26,9 +26,10 @@
   </section>
   <section id="unavailable" hidden aria-labelledby="offline-title">
     <div class="box stack">
-      <div><small>Agent Vault</small><h1 id="offline-title">Vault unavailable</h1></div>
+      <div><small>Agent Vault</small><h1 id="offline-title" tabindex="-1">Vault unavailable</h1></div>
       <p id="offline-help" role="alert"></p>
       <button type="button" id="retry" class="primary">Retry connection</button>
+      <p id="retry-status" role="status"></p>
     </div>
   </section>
   <div id="workspace" class="shell" hidden>

@@ -67,6 +67,12 @@ let previousView = "";
 let activityItem;
 let suspended = false;
 let lockError = "";
+// A closed Vault and an ended session never accept this window again. A new
+// process has another address and token.
+let ended = false;
+let retrying = false;
+let attempts = 0;
+const endings = new Set(["invalid-session", "invalid-launch", "launch-reused"]);
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -357,14 +363,30 @@ function showLock(data) {
   }
 }
 
-function showUnavailable(message) {
+function showUnavailable(code) {
   const first = $("unavailable").hidden;
-  if (first) clearWorkspace();
+  if (first) {
+    clearWorkspace();
+    attempts = 0;
+    $("retry-status").textContent = "";
+  }
+  ended = endings.has(code);
+  if (retrying) {
+    $("retry-status").textContent = ended ? "" : "Still not connected. Attempt " + ++attempts + " at " + new Date().toLocaleTimeString() + ".";
+  }
+  $("offline-title").textContent = ended ? "This window has ended" : "Vault unavailable";
+  $("retry").hidden = ended;
   $("locked").hidden = true;
   $("unavailable").hidden = false;
   document.title = "Unavailable · Agent Vault";
-  $("offline-help").textContent = message || "Check that the local Vault is running. If it restarted, reopen Vault from the app or your agent.";
-  if (first) $("retry").focus();
+  // Unchanged text stays put so a screen reader does not repeat it every check.
+  const help = errors.get(code) || "Vault did not respond. If it was closed or restarted, this window cannot reconnect. Close this tab and reopen Vault from the app or your agent.";
+  if ($("offline-help").textContent !== help) $("offline-help").textContent = help;
+  if (ended) $("offline-title").focus();
+  else if (first || retrying) {
+    $("retry").disabled = false;
+    $("retry").focus();
+  }
 }
 
 async function protect(verb, body = {}) {
@@ -400,7 +422,13 @@ async function protect(verb, body = {}) {
 }
 $("unlock").onclick = () => protect("unlock");
 $("lock").onclick = () => protect("lock");
-$("retry").onclick = refresh;
+$("retry").onclick = () => {
+  retrying = true;
+  $("retry").disabled = true;
+  $("retry-status").textContent = "Trying to connect…";
+  // A check already in progress reports for this click.
+  void refresh();
+};
 $("interval").onclick = () => {
   const select = node("select");
   select.setAttribute("aria-label", "Lock after");
@@ -415,15 +443,14 @@ $("interval").onclick = () => {
 };
 
 async function refresh() {
-  if (loading || busy || suspended) return;
+  if (loading || busy || suspended || ended) return;
   const before = revision;
   loading = true;
-  $("retry").disabled = true;
   try {
     const response = await localFetch("/api/vault", { cache: "no-store", signal: AbortSignal.timeout(10000) });
     const data = await response.json();
     if (before !== revision) return;
-    if (!response.ok) return showUnavailable(errors.get(data.error));
+    if (!response.ok) return showUnavailable(data.error);
     if (data.protection.locked || (data.protection.expiresAt && data.protection.expiresAt <= Date.now())) return showLock(data);
     const returning = !$("locked").hidden || !$("unavailable").hidden;
     $("unavailable").hidden = true;
@@ -460,6 +487,7 @@ async function refresh() {
     showUnavailable();
   } finally {
     loading = false;
+    if (before === revision) retrying = false;
     $("retry").disabled = false;
     if (before !== revision && !busy) void refresh();
   }
