@@ -167,7 +167,7 @@ function Vault() {
       <Steps items={[
         { title: "Store privately", body: "Enter the key in a local masked field or a private terminal. Vault stores it in macOS Keychain, Linux Secret Service or Windows Credential Manager.", to: "/docs/user/vault#vault-terminal", link: "Terminal input" },
         { title: "Review each alias", body: "When an agent requests an alias, allow it once, allow it for this session or deny it. Locking Vault ends session sharing.", to: "/users/mcp?server=vault", link: "Connect Vault" },
-        { title: "Review each request", body: "Use an API key with any HTTPS service you approve. Check the exact request in your local browser each time. Approval expires after five minutes. Activity shows what was done.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
+        { title: "Review each request", body: "Use an API key with any HTTPS service you approve. Check the exact request in your local browser, or allow GET requests for the session. Writes always need a review. Approval expires after five minutes. Activity shows what was done.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
       ]} />
       <LaunchApp command="vault" />
     </div>
