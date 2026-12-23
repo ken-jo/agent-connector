@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { win32 } from "node:path";
 import { macHelper } from "./mac-helper.js";
+import { windowsFocus } from "./windows-focus.js";
 
 export type DeviceResult = "verified" | "cancelled" | "unavailable" | "tools-required" | "build-failed";
 export type DeviceCheck = (signal: AbortSignal, purpose?: "unlock" | "confirm", alias?: string) => Promise<DeviceResult>;
@@ -19,10 +20,15 @@ $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
   $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetGenericArguments().Count -eq 1 -and
   $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*'
 } | Select-Object -First 1
-function Wait-VaultOperation($op, $type) {
+function Wait-VaultOperation($op, $type, $focus) {
   $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
   while (-not $task.IsCompleted) {
     [System.Windows.Forms.Application]::DoEvents()
+    # Hand over focus once. Afterwards the user may switch windows freely.
+    if ($focus -and [DateTime]::UtcNow -lt $focus.until) {
+      $prompt = [VaultFocus]::Prompt()
+      if ($prompt -ne [IntPtr]::Zero -and $prompt -ne $focus.previous -and [VaultFocus]::Take($prompt)) { $focus = $null }
+    }
     Start-Sleep -Milliseconds 40
   }
   return $task.GetAwaiter().GetResult()
@@ -47,6 +53,7 @@ public static class VaultConsent {
         return factory.RequestVerificationForWindowAsync(window, message, ref iid);
     }
 }
+${windowsFocus}
 '@
 # Desktop interop support is distinct from the presence of Windows Hello.
 if (-not [VaultConsent]::Supported($verifier)) { exit 1 }
@@ -72,8 +79,10 @@ try {
   $label.TextAlign = 'MiddleCenter'
   $owner.Controls.Add($label)
   $owner.Show()
-  $owner.Activate()
-  $answer = Wait-VaultOperation ([VaultConsent]::Request($verifier, $owner.Handle, $message)) $result
+  [void][VaultFocus]::Show($owner.Handle)
+  # A prompt that another app already opened is not ours to move.
+  $focus = @{ previous = [VaultFocus]::Prompt(); until = [DateTime]::UtcNow.AddSeconds(5) }
+  $answer = Wait-VaultOperation ([VaultConsent]::Request($verifier, $owner.Handle, $message)) $result $focus
   if ($null -ne $answer -and $answer -eq $result::Verified) { Write-Output 'verified' }
   elseif ($answer -eq $result::Canceled) { Write-Output 'cancelled' }
   else { exit 1 }
