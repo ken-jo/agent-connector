@@ -20,7 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -143,5 +143,42 @@ describe("installer — unset env-ref on a native-interpolation host", () => {
         (c) => c.platform === "claude-code" && (c.action === "create" || c.action === "update"),
       ),
     ).toBe(true);
+  });
+});
+
+describe("installer — env value written into the host config as plain text", () => {
+  const real = (ref: string, target: PlatformId) =>
+    installConnector({
+      connector: connectorWithEnv(ref), modulePath: join(tmpData, "fake.mjs"), scope: "user",
+      projectDir: tmpHome, targets: [target], dryRun: false,
+    });
+  const PLAIN_RE = new RegExp(`${ENV_VAR} .*plain text`);
+  const config = () => join(tmpHome, ".codex", "config.toml");
+
+  beforeEach(() => void (process.env[ENV_VAR] = "postgres://user:canary@db"));
+
+  it("names the variable, never its value, and does not fail the install", async () => {
+    const result = await real(`\${env:${ENV_VAR}}`, "codex");
+    const notes = result.changes.filter((c) => PLAIN_RE.test(c.detail));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.action).not.toBe("warn");
+    expect(notes[0]!.detail).toContain("${secret:");
+    expect(JSON.stringify(result)).not.toContain("canary");
+  });
+
+  it("stays quiet on a host that expands the reference itself", async () => {
+    const result = await real(`\${env:${ENV_VAR}}`, "claude-code");
+    expect(result.changes.some((c) => PLAIN_RE.test(c.detail))).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("creates the config private to the user, and keeps an existing file's mode", async () => {
+    await real(`\${env:${ENV_VAR}}`, "codex");
+    expect(statSync(config()).mode & 0o777).toBe(0o600);
+    rmSync(config());
+    mkdirSync(join(tmpHome, ".codex"), { recursive: true });
+    writeFileSync(config(), "# mine\n");
+    chmodSync(config(), 0o644);
+    await real(`\${env:${ENV_VAR}}`, "codex");
+    expect(statSync(config()).mode & 0o777).toBe(0o644);
   });
 });

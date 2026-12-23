@@ -22,6 +22,9 @@ import type {
   PlatformId,
   ResolvedConnector,
 } from "../core/types.js";
+import { withDataLock } from "../core/data-lock.js";
+import { runFromDurableCopy } from "../core/durable-package.js";
+import { dataRoot } from "../core/paths.js";
 import { resolveOwnVersion } from "../core/version.js";
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -623,6 +626,12 @@ export interface MainOptions {
   programVersion?: string;
 }
 
+/** True for a command that writes host configs: it takes the install lock. */
+function changesHostConfigs(command: string, args: readonly string[]): boolean {
+  if (args.includes("--dry-run")) return false;
+  return ["install", "uninstall", "upgrade", "sync", "update"].includes(command) || (command === "doctor" && args.includes("--heal"));
+}
+
 export async function main(argv: string[], opts: MainOptions = {}): Promise<number> {
   const programName = opts.programName ?? DEFAULT_PROGRAM_NAME;
   activeProgramName = programName; // brand every fail() in this invocation
@@ -658,7 +667,12 @@ export async function main(argv: string[], opts: MainOptions = {}): Promise<numb
 
   const mod = await loader();
   try {
-    return await mod.run(rest);
+    if (!changesHostConfigs(command, rest)) return await mod.run(rest);
+    if (command !== "uninstall") {
+      const code = runFromDurableCopy(dataRoot());
+      if (code !== null) return code;
+    }
+    return await withDataLock(dataRoot(), async () => mod.run(rest));
   } catch (err) {
     // Friendly bad-flag errors: strict parseArgs throws ERR_PARSE_ARGS_* for an
     // unknown/malformed option — print the message + the usage line instead of

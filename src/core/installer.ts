@@ -21,7 +21,7 @@
  * stale pointers").
  */
 
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,7 +35,8 @@ import type {
   ServerDef,
 } from "./types.js";
 import type { Adapter, InstallContext } from "../adapters/spi.js";
-import { findUnsetEnvRefs } from "./interpolate.js";
+import { durablePackagesDir } from "./durable-package.js";
+import { findSetEnvRefs, findUnsetEnvRefs } from "./interpolate.js";
 import { OAuthError, loginSecretNames, loginStatus } from "./oauth/index.js";
 import { SecretError, findSecretRefs, openSecretStore } from "./secrets.js";
 import type { SecretStore } from "./secrets.js";
@@ -211,6 +212,8 @@ export async function installConnector(
     }
 
     runStep(id, "installServer", result, () => {
+      const serverPath = adapter.getServerConfigPath(ctx);
+      const isNewConfig = !existsSync(serverPath);
       const serverChanges = adapter.installServer(ctx);
       pushAll(result.changes, serverChanges);
       // Silent-empty-secret guard. Hosts WITHOUT native ${env:VAR} interpolation
@@ -234,6 +237,22 @@ export async function installConnector(
                 `${name} is unset — baking an empty value into ${id} config ` +
                 `(export it before install, or give the ref a \${env:${name}:-default})`,
             });
+          }
+          // The values that ARE set land in the config as literals. Say so, and
+          // do not let a file created for them be readable by other accounts.
+          const exposed = findSetEnvRefs(serverSecretFields(server));
+          if (exposed.length > 0) {
+            if (isNewConfig && !dryRun && existsSync(serverPath)) chmodSync(serverPath, 0o600);
+            for (const name of exposed) {
+              result.changes.push({
+                platform: id,
+                action: "skip",
+                manualStep: true,
+                detail:
+                  `${name} is stored as plain text in the ${id} config, which cannot read environment variables. ` +
+                  `If it is a secret, the connector can declare \${secret:${name}} to keep it in the OS keystore`,
+              });
+            }
           }
         }
       }
@@ -632,6 +651,18 @@ export function purgeFrameworkState(
         path: binPath,
         detail: "removed home-bin (no connectors remain)",
       });
+    }
+    // 3. The npx package copies the launcher and server entries ran from.
+    const packages = durablePackagesDir(dataRoot());
+    if (existsSync(packages)) {
+      if (!dryRun) {
+        try {
+          rmSync(packages, { recursive: true, force: true });
+        } catch (err) {
+          log.warn(`package copies removal failed: ${errMessage(err)}`);
+        }
+      }
+      result.changes.push({ platform, action: "remove", path: packages, detail: "removed package copies (no connectors remain)" });
     }
   }
 }
