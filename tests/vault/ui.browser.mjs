@@ -383,6 +383,18 @@ test("a share request opens a private decision for one alias, with no implicit p
     assert.equal(body, undefined);
     assert.match(await modal.textContent(), /Research key/);
     assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+    // Every way to end the dialog sits in its footer, in view without scrolling.
+    assert.deepEqual(await modal.locator(".buttons button:visible").allTextContents(), ["Deny request", "Not now", "Allow once"]);
+    assert.equal(await modal.locator("#fields button").count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "cancel");
+    for (const control of await modal.locator(".buttons button:visible").all()) await assert.doesNotReject(control.click({ trial: true, timeout: 1000 }));
+    assert.equal(await modal.getByRole("radio", { name: /One request/ }).isChecked(), true);
+    if (duration === "session") {
+      await modal.getByRole("radio", { name: /This session/ }).check();
+      // Enter on the choice only chooses.
+      await page.keyboard.press("Enter");
+      assert.equal(body, undefined);
+    }
     await modal.getByRole("button", { name: label, exact: true }).click();
     await modal.waitFor({ state: "hidden" });
     assert.deepEqual(body, duration ? { requestId: "req", id: item.id, revision: item.updatedAt, duration } : { requestId: "req" });

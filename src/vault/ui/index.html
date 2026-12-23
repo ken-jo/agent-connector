@@ -123,10 +123,11 @@
   <div id="notice" role="status" hidden></div>
   <dialog id="modal" aria-labelledby="title">
     <form id="editor" method="dialog" autocomplete="off">
-      <h2 id="title"></h2>
+      <header><h2 id="title"></h2><span id="expiry"></span></header>
       <div id="fields"></div>
       <p role="alert" id="form-error" hidden></p>
       <div class="buttons">
+        <span id="aside"></span>
         <button id="cancel" type="button">Cancel</button>
         <button id="submit" type="submit" class="primary">Confirm</button>
       </div>
