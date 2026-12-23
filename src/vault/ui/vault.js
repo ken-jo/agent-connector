@@ -330,7 +330,7 @@ function render() {
 }
 
 function clearDialog() {
-  for (const id of ["fields", "expiry", "aside"]) $(id).replaceChildren();
+  for (const id of ["fields", "expiry", "aside", "extra"]) $(id).replaceChildren();
 }
 function clearWorkspace() {
   forgetUnlock();
@@ -557,12 +557,13 @@ async function change(op, body, message) {
 // - The body holds what is being decided, inputs and choices. It scrolls. The
 //   title and the footer do not, so every way out of the dialog stays in view.
 // - The footer ends the dialog. Right: the way to leave without deciding, then
-//   the one confirming action, last. Left (`aside`): the way to refuse or
+//   the one confirming action, last. A wider form of the same approval
+//   (`extra`) sits just before it. Left (`aside`): the way to refuse or
 //   remove, such as Deny request or Delete credential.
 // - Buttons in the body only open another view or act on one row.
 // - A request stays pending when its dialog is closed, so that button reads
 //   "Not now" there. It takes the focus: Enter alone must never approve.
-function openDialog(title, label, action, content, { danger = false, requestId, aside, cancel = requestId ? "Not now" : "Cancel" } = {}) {
+function openDialog(title, label, action, content, { danger = false, requestId, aside, extra, cancel = requestId ? "Not now" : "Cancel" } = {}) {
   $("notice").hidden = true;
   pendingId = requestId;
   dialogAction = action;
@@ -576,6 +577,7 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   const req = requestId && state.requests.find(r => r.id === requestId);
   $("expiry").replaceChildren(...(req ? [deadline(req)] : []));
   $("aside").replaceChildren(...(aside ? [aside] : []));
+  $("extra").replaceChildren(...(extra ? [extra] : []));
   tick();
   if (!state) return;
   submit.className = danger ? "danger" : "primary";
@@ -1087,29 +1089,15 @@ function reviewShare(req) {
   const content = [pairs({ Alias: req.alias, Service: services[req.provider] || "Unavailable",
     ...(api ? { "API address": api.url } : {}), Session: req.caller })];
   if (active) {
-    // The narrower choice is the default. Sharing for longer takes a deliberate change.
-    const choice = (value, title, detail) => {
-      const input = entry("radio", value);
-      input.name = "duration";
-      input.checked = value === "once";
-      input.onchange = () => { submit.textContent = value === "once" ? "Allow once" : "Allow for this session"; };
-      const label = node("label", null, "check");
-      label.append(input, group("", node("strong", title), node("small", detail)));
-      return label;
-    };
-    const options = group("choices",
-      choice("once", "One request", "Permits one supported follow-up request before expiry. The alias stays private."),
-      choice("session", "This session", "This session can find the alias until Vault locks, you revoke access or the session ends."));
-    options.setAttribute("role", "radiogroup");
-    options.setAttribute("aria-label", "Share for");
-    content.push(node("p", "Only the alias, service, any API address and a reference are shared. Secrets and connection details stay private. Actions and verification codes still require your review."),
-      node("h3", "Share for"), options);
+    content.push(node("p", "Only the alias, service, any API address and a reference are shared. Secrets and connection details stay private."),
+      pairs({ "Allow once": "One supported follow-up request before expiry. The alias stays private.",
+        "Allow for this session": "This session can find the alias until Vault locks, you revoke access or the session ends." }),
+      node("small", "Actions and verification codes still require your review."));
   } else {
     content.push(node("p", "No eligible match. Check the alias, expiry or existing sharing permissions.", "warning"));
   }
-  openDialog("Share this alias?", "Allow once",
-    active ? () => allow(fields.querySelector("input[name=duration]:checked").value) : null, content,
-    { requestId: req.id, aside: denyButton(req) });
+  openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id,
+    aside: denyButton(req), extra: active && button("Allow for this session", () => allow("session")) });
 }
 async function reviewRemote(req) {
   const title = tasks[req.task.action];

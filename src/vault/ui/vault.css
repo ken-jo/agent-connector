@@ -41,7 +41,7 @@ dialog { background: var(--panel); border: 1px solid var(--edge); border-radius:
 .item button { font-size: .92rem; padding: 7px 12px }
 .item.request { grid-template-columns:minmax(0,1fr) auto auto }
 .item.activity { grid-template-columns: 1.2fr 1fr 1fr }
-dialog { padding: 0; width: min(520px,93vw); max-height: 92dvh; color: inherit; box-shadow: 0 24px 100px #0007; overflow: hidden }
+dialog { padding: 0; width: min(560px,93vw); max-height: 92dvh; color: inherit; box-shadow: 0 24px 100px #0007; overflow: hidden }
 /* The title and the buttons stay put. Only the content between them scrolls. */
 dialog[open],#editor { display: flex; flex-direction: column }
 #editor { flex: 1; min-height: 0; padding: 0 }
@@ -55,18 +55,14 @@ form { padding: 26px }
 .more .buttons { box-shadow: 0 -12px 16px -12px #17052938 }
 #fields .actions { display: flex; flex-wrap: wrap; gap: 10px }
 #fields .actions button { flex: 1; white-space: nowrap }
-#fields .choices { display: grid; gap: 8px }
-#fields .choices .check { cursor: pointer; border: 1px solid transparent }
-#fields .choices .check:has(:checked) { border-color: var(--accent) }
-#fields .choices :is(strong,small) { display: block; color: var(--text) }
-#fields .choices small { color: var(--muted); margin-top: 2px }
 #form-error { margin: 0 26px 14px }
 #fields label { display: grid; gap: 7px; font-weight: 550 }
 #fields input,#fields select { width: 100%; font-weight: 400 }
-.buttons { justify-content: flex-end; flex-wrap: nowrap; padding: 14px 26px; border-top: 1px solid var(--edge) }
+.buttons { justify-content: flex-end; flex-wrap: wrap; padding: 14px 26px; border-top: 1px solid var(--edge) }
 .buttons button { white-space: nowrap }
 #aside { display: flex; margin-right: auto }
-#aside:empty { display: none }
+#extra { display: flex }
+:is(#aside,#extra):empty { display: none }
 .line { justify-content: space-between; flex-wrap: wrap }
 .line span { overflow-wrap: anywhere }
 .line button { padding: 6px 10px }
@@ -114,7 +110,8 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
   .buttons { flex-wrap:wrap; padding:12px 18px }
   .buttons button { flex:1 }
   #aside { display:contents }
-  #submit { order:-1; flex-basis:100% }
+  #extra { order:-1; flex-basis:100% }
+  #submit { order:-2; flex-basis:100% }
 }
 .key-details { background:var(--soft); border-radius:12px; padding:12px 14px }
 .key-details summary { cursor:pointer; font-weight:600; color:var(--accent) }
