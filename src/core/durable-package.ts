@@ -9,12 +9,29 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 /** Where npx copies live, one directory per package, version and dependency set. */
 export function durablePackagesDir(dataRoot: string): string {
   return join(dataRoot, "packages");
+}
+
+/**
+ * Copy a directory, recreating links instead of following them. `relink` maps
+ * an absolute link target. (Not `fs.cpSync`: on Windows it follows junctions,
+ * and some Node releases crash in it on paths with non-ASCII characters.)
+ */
+function copyTree(from: string, to: string, relink: (target: string) => string): void {
+  mkdirSync(to, { recursive: true });
+  for (const item of readdirSync(from, { withFileTypes: true })) {
+    const [source, copy] = [join(from, item.name), join(to, item.name)];
+    if (item.isSymbolicLink()) {
+      const target = readlinkSync(source);
+      symlinkSync(isAbsolute(target) ? relink(target) : target, copy, "junction");
+    } else if (item.isDirectory()) copyTree(source, copy, relink);
+    else copyFileSync(source, copy);
+  }
 }
 
 /**
@@ -42,7 +59,7 @@ export function durableEntry(entry: string | undefined, dataRoot: string): strin
     const tmp = `${dest}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
     try {
       mkdirSync(dirname(dest), { recursive: true });
-      cpSync(tree, tmp, { recursive: true, verbatimSymlinks: true });
+      copyTree(tree, tmp, (target) => (target.startsWith(tree + sep) ? join(dest, relative(tree, target)) : target));
       renameSync(tmp, dest);
     } catch (err) {
       rmSync(tmp, { recursive: true, force: true });

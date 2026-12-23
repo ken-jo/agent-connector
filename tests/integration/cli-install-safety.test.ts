@@ -49,7 +49,7 @@ export default { id: "acme-db", displayName: "Acme", version: "1.0.0",
   writeFileSync(join(pkg, "bin.mjs"), `import { createConnectorCli } from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, "dist", "cli", "sdk.js")).href)};
 process.exitCode = await createConnectorCli({ name: "acme-db", connector: new URL("./c.mjs", import.meta.url) }).run();`);
   const run = spawnSync(process.execPath, [join(pkg, "bin.mjs"), "install", "--targets", "cursor"], { env: env(), cwd: home, encoding: "utf8" });
-  expect(run.stderr).toBe("");
+  expect({ status: run.status, signal: run.signal, stderr: run.stderr }).toEqual({ status: 0, signal: null, stderr: "" });
   expect(run.stdout).toContain("Installed acme-db");
   const server = servers()["acme-db"].args.at(-1) as string;
   expect(server).not.toContain("_npx");

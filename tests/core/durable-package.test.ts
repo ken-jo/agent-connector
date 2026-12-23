@@ -1,5 +1,5 @@
 /** `npx <pkg> install` must not leave hosts pointing into npm's disposable cache. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { purgeFrameworkState } from "../../src/core/installer.js";
 let root: string;
 let data: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "ac-durable-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "ac-사용자-")));
   data = join(root, "data");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -50,6 +50,20 @@ it("follows the .bin link npx runs, reuses a copy, and separates builds", () => 
   expect(durableEntry(bin, data)).toBe(first);
   expect(durableEntry(cached("1.0.0", "b"), data)).not.toBe(first);
   expect(durableEntry(cached("1.1.0", "c"), data)).not.toBe(first);
+});
+
+it("recreates links instead of following them, from a path with non-ASCII characters", () => {
+  const bin = cached();
+  const modules = join(root, "npm", "_npx", "abc123", "node_modules");
+  const outside = join(root, "outside");
+  mkdirSync(outside);
+  symlinkSync(join(modules, "dep"), join(modules, "inner"), "junction");
+  symlinkSync(outside, join(modules, "outer"), "junction");
+  const copy = join(durableEntry(bin, data) as string, "..", "..", "..");
+  rmSync(join(root, "npm"), { recursive: true });
+  expect(readFileSync(join(copy, "inner", "index.js"), "utf8")).toBe("dep");
+  expect(lstatSync(join(copy, "outer")).isSymbolicLink()).toBe(true);
+  expect(realpathSync(join(copy, "outer"))).toBe(outside);
 });
 
 it("leaves an ordinary install alone", () => {
