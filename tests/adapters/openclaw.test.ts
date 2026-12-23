@@ -55,6 +55,7 @@ import type {
 import openclawAdapter from "../../src/adapters/openclaw/index.js";
 import { buildCtx, freshProject, isolateEnv, HOME_BIN } from "../support/env.js";
 import { readJson } from "../support/fs.js";
+import { parseJsonc } from "../../src/core/jsonc.js";
 import { createAdapterSuite } from "../support/adapter-suite.js";
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -568,7 +569,9 @@ describe("openclaw adapter (ts-plugin) render + dual registration", () => {
 
     // The pre-existing user key SURVIVED the merge (the comment was stripped, but
     // real data is preserved).
-    const cfg = readJson(configPath);
+    const text = readFileSync(configPath, "utf8");
+    expect(text).toContain("//"); // the user's comment survives
+    const cfg = parseJsonc<any>(text);
     expect(cfg.logLevel).toBe("info");
     expect(cfg.mcp.servers[CONNECTOR_ID]).toBeTruthy();
     expect(cfg.plugins.entries[CONNECTOR_ID]).toBeTruthy();
@@ -1360,7 +1363,9 @@ describe("openclaw shared parseJsonc tolerance + dual registration", () => {
     const serverChanges = openclawAdapter.installServer(ctx);
     expect(serverChanges[0]?.action).not.toBe("warn");
 
-    const cfg = readJson(configPath);
+    const text = readFileSync(configPath, "utf8");
+    expect(text).toContain("//"); // the user's comment survives
+    const cfg = parseJsonc<any>(text);
     // The in-string ",]" survived verbatim (no corruption).
     expect(cfg.displayName).toBe("list a,] literal");
     // The user's own server survived.

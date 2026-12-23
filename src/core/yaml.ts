@@ -12,13 +12,12 @@
  * JSON adapters layer their own upsert on top of writeJson.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
-import { parse, stringify } from "yaml";
+import { parse } from "yaml";
 
 import type { ObjectMapCodec } from "./object-map.js";
-import { ensureDir } from "./paths.js";
+import { isUnparseableConfig, updateConfigFile } from "./config-text.js";
 
 /**
  * Read and parse a YAML file. Returns `null` when the file is missing OR when it
@@ -42,21 +41,18 @@ export function readYaml<T = Record<string, unknown>>(path: string): T | null {
  */
 export function writeYaml(path: string, data: unknown, dryRun = false): void {
   if (dryRun) return;
-  ensureDir(dirname(path));
-  writeFileSync(path, stringify(data), "utf8");
+  updateConfigFile("yaml", path, data);
 }
 
 /**
  * An ObjectMapCodec over YAML for the core/object-map engine. Shared by the YAML
  * object-map server hosts (Goose's `extensions`, Hermes's `mcp_servers`) and any
- * future YAML host. `isPresentButUnparseable` is `() => false`: YAML server hosts
- * historically coerce/overwrite (readYaml(path) ?? {}) rather than warn-skip on an
- * unparseable file — preserved here for byte-identical behavior.
+ * future YAML host. An unparseable file is reported and left untouched.
  */
 export function yamlObjectMapCodec(): ObjectMapCodec {
   return {
     parse: (path) => readYaml<Record<string, unknown>>(path),
     serialize: (path, data, dryRun) => writeYaml(path, data, dryRun),
-    isPresentButUnparseable: () => false,
+    isPresentButUnparseable: (path) => isUnparseableConfig("yaml", path),
   };
 }
