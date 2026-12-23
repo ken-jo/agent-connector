@@ -75,8 +75,7 @@
     "node": ">=18.17"
   },
   "workspaces": [
-    "examples/*",
-    "packages/agent-vault"
+    "examples/*"
   ],
   "scripts": {
     "build": "tsup",
@@ -91,9 +90,7 @@
     "verify:local-model": "node scripts/verify-local-model.mjs",
     "verify:host": "node scripts/verify-host.mjs",
     "prepublishOnly": "npm run typecheck && npm run build",
-    "measure:footprint": "vitest run tests/docs/readme-footprint.test.ts --pool=forks --poolOptions.forks.singleFork=true",
-    "build:vault": "node scripts/build-vault.mjs",
-    "verify:vault": "npm run build:vault && node scripts/verify-vault-package.mjs"
+    "measure:footprint": "vitest run tests/docs/readme-footprint.test.ts --pool=forks --poolOptions.forks.singleFork=true"
   },
   "dependencies": {
     "@iarna/toml": "^2.2.5",
@@ -105,9 +102,9 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@ken-jo/agent-vault": "file:vendor/ken-jo-agent-vault-0.1.0-rc.6.tgz",
     "@types/node": "^22.10.0",
     "esbuild": "0.28.1",
-    "jsqr": "1.4.0",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",

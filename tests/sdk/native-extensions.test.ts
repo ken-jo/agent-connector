@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 
 // Exercise the shipped extension entry points against the current source build.
 vi.mock("../../dist/sdk/index.js", () => import("../../src/sdk/index.js"));
-vi.mock("../../dist/vault/terminal.js", () => import("../../src/vault/terminal.js"));
+vi.mock("../../dist/vault/terminal.js", () => import("../../src/vault-terminal.js"));
 import registerPi, { piPrompt } from "../../connectors/pi-interactions.mjs";
 import registerOmp from "../../connectors/omp-vault.mjs";
 

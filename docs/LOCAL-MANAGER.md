@@ -6,13 +6,13 @@ and work without an SDK project. You can use either on its own.
 
 ## Standalone Vault release candidate
 
-The [independent package](../packages/agent-vault/README.md) includes its own CLI, MCP server and optional OMP and Pi input extensions. It uses the same local Vault as the family commands. Install one MCP registration per host. The commands in this section apply to the release candidate. The older family archive below predates device locking.
+The [independent package](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md) includes its own CLI, MCP server and optional OMP and Pi input extensions. It uses the same local Vault as the family commands. Install one MCP registration per host. The commands in this section apply to the release candidate. The older family archive below predates device locking.
 
 Run `agent-vault doctor` to check the environment, `agent-vault` to manage keys, or `agent-vault config` to print a registration. On macOS and supported Windows 11 desktops, unlock the requesting window to allow a credential or approve a request. The initial unlock lasts five minutes. `agent-vault lock` invalidates all current sessions sharing this data path at their next check.
 
 Both packages include the same Objective-C authentication source. On macOS,
 the first device check or `doctor` builds and locally signs the app in your
-user cache. Follow the [Mac setup guide](../packages/agent-vault/README.md#mac-setup)
+user cache. Follow the [Mac setup guide](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md#mac-setup)
 if Apple Command Line Tools are missing. Windows continues to use Windows Hello.
 
 ## Start with npm
@@ -71,7 +71,7 @@ deciding. **Deny request** declines it. Each session uses one Vault tab.
 ## Authenticator and agent sign-in requests
 
 Use a build with Authenticator support in every host sharing this Vault before
-adding accounts. Follow the [setup steps](../packages/agent-vault/README.md#set-up-an-authenticator)
+adding accounts. Follow the [setup steps](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md#set-up-an-authenticator)
 to enroll a TOTP account. A six-digit code cannot be used as a setup key.
 
 The host finds the account alias with `vault_search` and sends its `id` to
@@ -112,10 +112,10 @@ Agents can find the new alias but not its value. Use `vault_open` for
 management and revocation. The MCP tool `vault_request_save`
 prefers a running receiver for supported public labels, then uses a local browser if no receiver is available.
 An optional `prefill` object opens an editable local browser form directly.
-Use the [credential field guide](../packages/agent-vault/README.md#review-a-suggested-credential)
+Use the [credential field guide](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md#review-a-suggested-credential)
 for SSH passwords or private keys, web accounts and databases. Only suggest
 public details. Enter passwords, keys and passphrases in the local form.
-Agents use saved credentials by [running their own commands](../packages/agent-vault/README.md#run-commands-with-a-credential).
+Agents use saved credentials by [running their own commands](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md#run-commands-with-a-credential).
 
 ### Reuse a key across hosts
 
@@ -128,7 +128,7 @@ session asks you in the local window. Choose **Allow until Vault locks**,
 **Allow for this session** behind the arrow, or **Deny request**. A session is
 one MCP process and can span multiple chats.
 API keys can call the HTTPS address you set for them, one reviewed request per
-approval. You can also allow GET requests for the session. See [Use an API key with any service](../packages/agent-vault/README.md#use-an-api-key-with-any-service).
+approval. You can also allow GET requests for the session. See [Use an API key with any service](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md#use-an-api-key-with-any-service).
 Brave Search entries can run one reviewed query per approval. Entries without an
 address work with commands only. No entry supplies model login credentials.
 
@@ -256,7 +256,7 @@ Vault window can manage the same stored keys but has no current MCP caller.
    `agent-vault run --session … --env NAME=work-db --`. The agent puts its own
    command after it. You see the program and command the first time a session uses
    a credential. Later commands do not ask. A credential can be limited to
-   programs. See [Run commands with a credential](../packages/agent-vault/README.md#run-commands-with-a-credential).
+   programs. See [Run commands with a credential](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md#run-commands-with-a-credential).
 3. **Approve a search.** For a Brave Search entry, `vault_request_access` opens
    the exact query for review. Approve once or deny. Pending and approved
    requests expire five minutes after creation. `vault_run_action` consumes

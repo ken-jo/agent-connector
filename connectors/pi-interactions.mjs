@@ -1,8 +1,7 @@
-import { piPrompt, registerVaultInput } from "./vault-input.mjs";
 export { piPrompt };
 // Load directly with pi -e. The OMP extension shares the same command and tool.
 import { createInteractions } from "../dist/sdk/index.js";
-import { addFromTerminal } from "../dist/vault/terminal.js";
+import { addFromTerminal, piPrompt, registerVaultInput } from "../dist/vault/terminal.js";
 
 const USAGE = "Use /ac-interact [approve|select|confirm]";
 const TITLES = ["Brief", "Detailed"];

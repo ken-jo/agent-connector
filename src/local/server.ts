@@ -6,8 +6,10 @@ import { featuredHostIds } from "../core/featured-hosts.js";
 import { inventory } from "../manager/inventory.js";
 import { ManagerEdits } from "../manager/settings.js";
 import { managerUsage } from "../manager/usage.js";
-import { VaultError } from "../vault/store.js";
-import { json, readBody, startLocalHttp, type Options } from "./http.js";
+import { json, readBody, startLocalHttp, VaultError, type LocalOptions } from "@ken-jo/agent-vault/embed";
+
+const uiRoot = new URL(import.meta.url.endsWith(".ts") ? "../manager/ui/" : "./manager/ui/", import.meta.url);
+const asset = (name: string) => new URL(name, uiRoot).href;
 
 export function projectPath(path: unknown): string {
   if (path === "" || path === undefined) return "";
@@ -17,8 +19,8 @@ export function projectPath(path: unknown): string {
   throw new VaultError("Choose an existing absolute project directory.");
 }
 
-export async function startLocal(options: Options) {
-  if (options.mode !== "manager") return startLocalHttp(options);
+/** Harness Manager on the local server that Agent Vault provides. */
+export async function startManager(options: Omit<LocalOptions, "mode"> & { project?: string }) {
   let project = projectPath(options.project);
   let exclude: string[] = [];
   let edits = new ManagerEdits();
@@ -59,8 +61,8 @@ export async function startLocal(options: Options) {
     }
     json(res, { error: "not-found" }, 404);
   }
-  return startLocalHttp(options, { route, assets: {
-    "/": "manager/ui/index.html", "/index.html": "manager/ui/index.html",
-    "/manager.css": "manager/ui/manager.css", "/manager.js": "manager/ui/manager.js",
+  return startLocalHttp({ mode: "manager", open: options.open }, { route, assets: {
+    "/": asset("index.html"), "/index.html": asset("index.html"),
+    "/manager.css": asset("manager.css"), "/manager.js": asset("manager.js"),
   } });
 }

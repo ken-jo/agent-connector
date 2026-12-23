@@ -8,7 +8,7 @@
 
 **For users** · Compare local MCP registrations, skills and hooks in [Harness Manager](docs/LOCAL-MANAGER.md).
 Use [Agent Vault](docs/LOCAL-MANAGER.md#agent-vault) to save API keys in a private terminal or local window.
-For the independent CLI and dedicated MCP server, see the [standalone Vault release candidate](packages/agent-vault/README.md).
+For the independent CLI and dedicated MCP server, see the [standalone Vault release candidate](https://github.com/ken-jo/agent-connector/blob/9dbe770/packages/agent-vault/README.md).
 Open the [Manager quick start](https://agent-connector.ai/users/manager#start) or [Vault quick start](https://agent-connector.ai/users/vault#start) for the current launch command.
 For a quick [token report](#token-telemetry--usage),
 run `npx @ken-jo/agent-connector usage report`.
@@ -33,7 +33,7 @@ guide: [Publish an MCP server so users install it in every agent host](https://a
 [![headless runtime](https://img.shields.io/badge/headless%20runtime-verified%20matrix-22c55e)](https://agent-connector.ai/coverage)
 ![package formats](https://img.shields.io/badge/package-9%20plugin%20formats%20%2B%202%20MCP%20artifacts-2563eb)
 [![agent plugins](https://img.shields.io/badge/Agent%20Plugins-1.0.0-2563eb)](https://agent-plugins.org)
-![tests](https://img.shields.io/badge/tests-210%20files-22c55e)
+![tests](https://img.shields.io/badge/tests-199%20files-22c55e)
 
 **By the numbers.** Every figure is derived from the adapter registry or measured
 by a test on each run, and a drift test fails if the README and the source disagree.
@@ -48,7 +48,7 @@ by a test on each run, and a drift test fails if the README and the source disag
 | OAuth provider presets | **5** — google, microsoft, github, bing-webmaster, posthog (+ generic) |
 | Hosts verified against the real host binary | **31 of 48** (22 of them end-to-end through a model tool call); the other **17** by the registry install harness in an isolated HOME |
 | Measured footprint | one 135-line `defineConnector()` → **71 host-native files** in 6 file extensions across 46 of 48 hosts at user scope (66 at project scope) — `npm run measure:footprint` |
-| Test suite | **210** test files |
+| Test suite | **199** test files |
 
 The skills total includes two manual imports. LM Studio Bionic and Claude Desktop
 receive [exported skills](#mcp-transport-and-scope) that users add in the app.
