@@ -95,7 +95,7 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
       if (protection.locked) return json(res, { manager, protection, waiting: requests?.waiting() });
       const pending = requests?.pending() ?? [];
       return json(res, { manager, protection, status: store.status(), items: store.list(), activity: store.activity(),
-        requests: pending, caller: requests?.caller ?? null });
+        requests: pending, reads: requests?.reads() ?? [], caller: requests?.caller ?? null });
     }
     if (req.method === "POST" && path.startsWith("/api/vault/")) {
       const body = await readBody(req);

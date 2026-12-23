@@ -5,6 +5,7 @@
 ### Added
 
 - Agent Vault can use an API key with any HTTPS service. Set the key's API address and how the service expects it (Bearer, custom header, query parameter or Basic authentication). The new `vault_request_api` tool proposes one request under that address. You review the exact method, URL, headers and body, and Vault adds the key itself. Previously only Brave Search keys could be used.
+- You can allow an API key's GET requests for the current session instead of one at a time. Writes and database checks still need a review each. Activity marks requests that ran under the allowance.
 - On Windows, the Windows Hello prompt takes focus after you choose Unlock, so you can use it without clicking it first.
 - The locked Vault screen shows when a waiting agent request expires, without revealing the request. `vault_request_status` tells the agent what a request waits for and how long is left, and separates denied, expired and locked requests.
 - Vault activity records what each approval, denial and result covered, such as `GET api.github.com/user/repos?… · HTTP 200`. Keys, query values, bodies and replies are left out.

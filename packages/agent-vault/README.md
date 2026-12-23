@@ -89,6 +89,8 @@ An API key, personal access token or access token works with any HTTPS service t
 3. After the alias is shared, the agent sees the API address and calls `vault_request_api`, for example with `{"itemId":"…","method":"GET","url":"https://api.github.com/user/repos?per_page=5"}`. It can add `headers` and a text `body` of up to 16 KB.
 4. Review the exact method, URL, headers and body in **Approvals** and choose **Allow once**. The agent then calls `vault_run_action` with the `requestId`. It receives the status and up to 64 KB of reply text.
 
+For a **GET** request, the arrow beside **Allow once** opens **Allow GET for this session**. Later GET requests from the same session with the same key and API address then run without a review. Other methods, keys, addresses and database checks still ask each time. The choice appears only when the alias is shared for the session. It ends when Vault locks, the session ends, the alias is revoked, the key, its details or its address change, or you choose **Manage → Stop**. You see these requests afterwards in **Activity**, marked as session allowance, not before they run. Some services change data on GET, so review their documentation first.
+
 Vault adds the key itself and only sends it to the approved HTTPS origin and path. It never follows redirects. Requests cannot replace the authentication, host or cookies. If a reply repeats the key, Vault removes it, including common encodings. A service could still transform a key in ways Vault cannot recognize, so only approve addresses you trust. Changing the address or sending method cancels approvals that are waiting.
 
 An agent can suggest an address with `prefill.api` in `vault_request_save`, for example `{"kind":"pat","api":{"url":"https://api.github.com","auth":"bearer"}}`. Check it against the official documentation before you save. Terminal entry stores the key without an address. Add one in **Edit details**.
@@ -99,7 +101,7 @@ Request signing (such as AWS Signature V4), OAuth token exchange, client certifi
 
 1. Ask for a saved alias with `vault_request_share`. Review the alias and caller locally. Get the approved `itemId` using `vault_request_status`.
 2. The agent calls `vault_request_access`, for example with `{"itemId":"…","action":"db-count","table":"invoices"}`. Review the saved host, port, user, database and exact command or SQL in **Approvals**. Deny unexpected requests.
-3. After the status is approved, call `vault_run_action` with only the new `requestId`. The Vault connects directly to the saved target. Each attempt consumes the approval. A session grant still requires review for each operation.
+3. After the status is approved, call `vault_run_action` with only the new `requestId`. The Vault connects directly to the saved target. Each attempt consumes the approval. A session grant still requires review for each check.
 
 | Action | Extra fields | Result |
 | --- | --- | --- |

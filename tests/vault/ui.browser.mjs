@@ -651,3 +651,66 @@ test("the locked screen counts down a waiting request apart from the lock timer"
   assert.equal(await page.locator("#unlock").isEnabled(), true);
   await assertClean(page);
 });
+
+test("a GET can be allowed for the session only from the folded choice, with its limits in view", async t => {
+  for (const [method, sessionScope] of [["GET", "https://api.example.test/v1"], ["GET", undefined], ["POST", undefined]]) {
+    const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+    const item = vault.items[0];
+    Object.assign(item, { provider: "generic", api: { url: "https://api.example.test/v1", auth: "bearer" } });
+    vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: "generic", itemId: item.id, updatedAt: item.updatedAt,
+      alias: item.alias, available: true, expiresAt: start + 300000, sendsKeyAs: "Authorization: Bearer ••••", sessionScope,
+      http: { method, url: "https://api.example.test/v1/items", headers: {} } }];
+    const bodies = [];
+    await page.route("**/api/vault/approve", route => {
+      bodies.push(route.request().postDataJSON());
+      vault.requests = [];
+      return route.fulfill({ json: { ok: true } });
+    });
+    await open();
+    const modal = page.getByRole("dialog");
+    await modal.getByText("Allow request to api.example.test?").waitFor();
+    if (!sessionScope) {
+      assert.equal(await page.locator("#more").count(), 0);
+      continue;
+    }
+    assert.match(await modal.textContent(), /every GET with this key under https:\/\/api\.example\.test\/v1/);
+    await page.keyboard.press("Enter");
+    await page.locator("#more").click();
+    assert.equal(await page.locator("#more-choice").textContent(), "Allow GET for this session");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(bodies, []);
+    assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.locator("#more").click();
+    await page.locator("#more-choice").click();
+    await modal.waitFor({ state: "hidden" });
+    assert.deepEqual(bodies, [{ requestId: "req", scope: "session" }]);
+  }
+});
+
+test("an active GET allowance is visible, can be stopped and is marked in activity", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test" });
+  const item = vault.items[0];
+  Object.assign(item, { provider: "generic", api: { url: "https://api.example.test/v1", auth: "bearer" } });
+  vault.reads = [item.id];
+  const event = { at: new Date(start).toISOString(), id: item.id, caller: vault.caller, via: "session" };
+  vault.activity = [{ ...event, action: "success", detail: "GET api.example.test/v1/a · HTTP 200" },
+    { ...event, action: "approved", detail: "GET under api.example.test/v1" }];
+  let body;
+  await page.route("**/api/vault/stop-reads", route => {
+    body = route.request().postDataJSON();
+    vault.reads = [];
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  await page.getByText("GET allowed for this session").waitFor();
+  await page.getByRole("button", { name: "Manage Research key" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.deepEqual(body, { id: item.id });
+  await page.getByText("GET allowed for this session").waitFor({ state: "hidden" });
+  await page.locator('a[href="#activity"]').click();
+  await page.getByText("Completed under session allowance").waitFor();
+  await page.getByText("GET allowed for session").waitFor();
+  await page.locator("#search").fill("session allowance");
+  assert.equal(await page.locator(".item.activity").count(), 1);
+});

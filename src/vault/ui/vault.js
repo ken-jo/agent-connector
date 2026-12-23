@@ -161,6 +161,7 @@ function renderKeys() {
     const info = identity(item.alias, item.provider);
     const details = item.details;
     if (item.api) info.lastChild.append(node("small", "Sends to " + item.api.url.slice(8)));
+    if (state.reads?.includes(item.id)) info.lastChild.append(node("small", "GET allowed for this session"));
     if (details) {
       const labels = [kinds[details.kind], ...details.tags];
       info.lastChild.append(node("small", labels.join(" · ")));
@@ -241,15 +242,18 @@ function renderActivity() {
     "shared-once": "Alias shared once", granted: "Alias shared for session", revoked: "Alias hidden", approved: "Approved once",
     denied: "Request denied", expired: "Request expired", success: "Action completed", failed: "Action failed",
   };
+  // Work that ran without its own review.
+  const sessionLabels = { approved: "GET allowed for session", success: "Completed under session allowance",
+    failed: "Failed under session allowance", revoked: "Session GET stopped", expired: "Session GET not used" };
   const term = search.value.trim().toLowerCase();
   const rows = [];
   for (const entry of state.activity) {
     if (activityItem && activityItem.id !== entry.id) continue;
-    const label = labels[entry.action] || entry.action;
+    const label = (entry.via && sessionLabels[entry.action]) || labels[entry.action] || entry.action;
     const alias = aliases.get(entry.id) || (entry.id ? "Removed credential" : "Request");
     if (![label, alias, entry.caller, entry.detail || ""].some(v => v.toLowerCase().includes(term))) continue;
     rows.push(group("item activity",
-      group("identity", node("h3", label), node("small", alias), ...(entry.detail ? [node("small", entry.detail, "detail")] : [])),
+      group("identity", node("h3", label), node("small", alias), ...(entry.detail ? [node("small", entry.detail, "detail")] : []),),
       node("div", entry.caller, "who"), node("small", date(entry.at), "when")));
   }
   $("results").textContent = rows.length + " of " + state.activity.length + " events";
@@ -1106,6 +1110,7 @@ function manage(item) {
   const replace = auth ? button("Replace setup key", () => accountDialog(item)) : loginKind(item.details?.kind) ? button("View connection", () => viewConnection(item)) : button("Replace credential", () => keyDialog(item));
   const del = button(auth ? "Delete account" : "Delete credential", remove, "danger");
   replace.disabled = del.disabled = !state.status.available;
+  const reading = state.reads?.includes(id);
   const content = [
     pairs({ Alias: item.alias, Service: services[item.provider], Updated: date(item.updatedAt),
       "Last use": last ? date(last.at) : "No recent record" }),
@@ -1114,8 +1119,12 @@ function manage(item) {
         ...(item.provider === "generic" && !loginKind(item.details?.kind) ? { "API address": item.api?.url || "Not set. Storage only" } : {}),
         Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" })]),
     group("actions", ...(auth ? [] : [button("Edit details", () => editDetails(item))]), replace, history),
+    ...(reading ? [node("h3", "Session allowance"), group("line",
+      node("span", "This session can send GET requests under " + item.api.url + " without a review."),
+      button("Stop", () => change("stop-reads", { id }, "GET requests need your review again.")))] : []),
     node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
-    node("p", "Shared sessions can find this alias and service until Vault locks, the session ends or you revoke visibility. Actions require separate approval."),
+    node("p", "Shared sessions can find this alias and service until Vault locks, the session ends or you revoke visibility. " +
+      (reading ? "Other actions still require your review." : "Actions require separate approval.")),
   ];
   for (const caller of grants) {
     content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
@@ -1200,12 +1209,15 @@ function reviewApi(req) {
       node("pre", [req.sendsKeyAs, ...Object.entries(headers).map(([k, v]) => k + ": " + v)].join("\n"), "request-note"));
     if (body !== undefined) content.push(node("h3", "Body"), node("pre", body, "request-note"));
     content.push(node("p", "Vault sends this once and adds the key itself. The agent receives the reply with the key removed."));
+    if (req.sessionScope) content.push(node("small", "The arrow beside Allow once can allow every GET with this key under " + req.sessionScope +
+      " for this session. Those run without a review, and some services change data on GET. Activity lists each one. It ends when Vault locks, the session ends, the key or its address changes, or you stop it in Manage."));
   } else {
     content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
   }
   openDialog(active ? "Allow request to " + host + "?" : "Review request", "Allow once",
     active ? () => change("approve", { requestId: req.id }, "Approved one request to " + host + ".") : null,
-    content, { requestId: req.id, aside: denyButton(req) });
+    content, { requestId: req.id, aside: denyButton(req), more: active && req.sessionScope && { label: "Allow GET for this session",
+      action: () => change("approve", { requestId: req.id, scope: "session" }, "Allowed GET requests to " + host + " for this session.") } });
 }
 function review(req) {
   if (req.kind === "access" && req.http) return reviewApi(req);

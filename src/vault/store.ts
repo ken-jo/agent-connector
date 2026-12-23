@@ -36,6 +36,8 @@ export interface VaultEvent {
   caller: string;
   /** What was done. Never holds a credential, query, request body or reply. */
   detail?: string;
+  /** Covered by a session allowance instead of its own review. */
+  via?: "session";
 }
 
 interface StoredItem extends Omit<VaultItem, "grants"> {
@@ -131,13 +133,13 @@ function publicItem({ id, alias, provider, updatedAt, grantedAt, details, api }:
   };
 }
 
-function append(state: State, action: string, id: string, caller = "local", detail?: string): void {
+function append(state: State, action: string, id: string, caller = "local", detail?: string, via?: "session"): void {
   if (!EVENTS.has(action) || !(caller === "local" || isCaller(caller)) || !(isId(id) || id === "")) {
     throw new VaultError("invalid-event");
   }
   const text = detail?.replace(/[\p{Cc}\p{Cf}]/gu, "");
   state.events.unshift({ at: new Date().toISOString(), action, id, caller,
-    ...(text ? { detail: text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text } : {}) });
+    ...(text ? { detail: text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text } : {}), ...(via ? { via } : {}) });
   if (state.events.length > MAX_EVENTS) state.events.length = MAX_EVENTS;
 }
 
@@ -173,7 +175,8 @@ function readState(path: string): State {
       && (data.retired === undefined || (isId(data.retired) && !data.items.some(row => row.slot === data.retired)))
       && (data.retiredParts === undefined || (!!data.retired && validParts(data.retiredParts)))
       && data.events.every(event => EVENTS.has(event.action) && (event.caller === "local" || isCaller(event.caller))
-        && (isId(event.id) || event.id === "") && isTimestamp(event.at) && validDetail(event.detail));
+        && (isId(event.id) || event.id === "") && isTimestamp(event.at) && validDetail(event.detail)
+        && (event.via === undefined || event.via === "session"));
     if (valid) return data;
   } catch { /* Corruption or read errors must not expose the file contents. */ }
   throw new VaultError("invalid-storage");
@@ -515,18 +518,19 @@ export class VaultStore {
   }
 
   activity(): VaultEvent[] {
-    return this.state().events.map(({ at, action, id, caller, detail }) => ({ at, action, id, caller, ...(detail ? { detail } : {}) }));
+    return this.state().events.map(({ at, action, id, caller, detail, via }) => ({ at, action, id, caller,
+      ...(detail ? { detail } : {}), ...(via ? { via } : {}) }));
   }
 
   clearActivity(): void {
     this.update(state => { state.events = []; });
   }
 
-  record(action: string, id: string, caller: string, detail?: string): void {
-    if (!isCaller(caller) || !REQUEST_EVENTS.has(action)) {
+  record(action: string, id: string, caller: string, detail?: string, via?: "session"): void {
+    if (!isCaller(caller) || !(REQUEST_EVENTS.has(action) || (action === "revoked" && via))) {
       throw new VaultError("invalid-event");
     }
-    this.update(state => append(state, action, id, caller, detail));
+    this.update(state => append(state, action, id, caller, detail, via));
   }
 
   private readValue(item: StoredItem, state: State) {

@@ -129,7 +129,7 @@ private save in OMP, connect Agent Vault MCP in the other host. Ask it to call
 or **Deny request** in the local window. Only session grants appear in `vault_search`.
 They end on lock, revocation or MCP process exit. A process can span multiple chats.
 API keys can call the HTTPS address you set for them, one reviewed request per
-approval. See [Use an API key with any service](../packages/agent-vault/README.md#use-an-api-key-with-any-service).
+approval. You can also allow GET requests for the session. See [Use an API key with any service](../packages/agent-vault/README.md#use-an-api-key-with-any-service).
 Brave Search entries can run one reviewed query per approval. Entries without an
 address are storage only. No entry supplies model login credentials.
 

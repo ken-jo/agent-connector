@@ -1,7 +1,7 @@
 import { mcpInteractions } from "../sdk/interactions.js";
 import { requestPrivateInput } from "../sdk/input-channel.js";
 import { validPrivateInput } from "../sdk/private-input.js";
-import { apiRequest, describeCall, runApi, sendsKeyAs, type ApiCall } from "./api.js";
+import { apiRequest, describeCall, describeScope, runApi, sendsKeyAs, type ApiCall } from "./api.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { McpError, type McpTool } from "../sdk/stdio.js";
 import { isProvider, operationFor, providerIds, providerLabel, runSearch } from "./providers.js";
@@ -28,6 +28,8 @@ interface Request {
   delivered?: boolean;
   task?: RemoteTask;
   http?: ApiCall;
+  /** Runs under a session allowance. Rechecked until the reply arrives. */
+  via?: "session";
   consent?: RemoteConsent;
 }
 
@@ -60,6 +62,10 @@ export class VaultRequests {
   private readonly stop = new AbortController();
   private scope?: AbortSignal;
   private readonly entries = new Map<string, Request>();
+  /** Keys this session may read with, by item id. The value is the grant
+   * revision, so replacing the key, changing its address or revoking the alias
+   * ends the allowance. It lives in memory only and a lock clears it. */
+  private readonly readable = new Map<string, string>();
   /** Outcomes kept after a lock clears the requests. No details, only states. */
   private readonly ended = new Map<string, State | "locked">();
 
@@ -75,10 +81,34 @@ export class VaultRequests {
       this.ended.set(id, state === "pending" || state === "approved" || state === "shared" ? "locked" : state);
     }
     this.entries.clear();
+    this.readable.clear();
+    this.trimEnded();
+  }
+
+  private trimEnded() {
     for (const id of this.ended.keys()) {
       if (this.ended.size <= 100) break;
       this.ended.delete(id);
     }
+  }
+
+  private mayRead(item: VaultItem) {
+    return !!item.api && this.readable.get(item.id) === item.updatedAt;
+  }
+
+  /** Items with an active session allowance for GET. */
+  reads() {
+    this.expire();
+    if (!this.readable.size) return [];
+    return this.store.search(this.caller, "", true).filter(item => this.mayRead(item)).map(item => item.id);
+  }
+
+  stopReads(id: string) {
+    this.expire();
+    const item = this.store.search(this.caller, "").find(row => row.id === id);
+    if (!item || !this.mayRead(item)) throw new VaultError("access-changed");
+    this.readable.delete(id);
+    this.store.record("revoked", id, this.caller, describeScope(item.api!), "session");
   }
 
   /** The same deadline as the local window, also as a duration for the model. */
@@ -136,9 +166,15 @@ export class VaultRequests {
         }
         const item = r.kind === "save" ? undefined : this.current(r);
         return { ...r, task: r.task && { ...r.task }, http: r.http && structuredClone(r.http),
-          sendsKeyAs: r.http && item?.api ? sendsKeyAs(item.api) : undefined, available: r.kind === "save" || !!item,
+          sendsKeyAs: r.http && item?.api ? sendsKeyAs(item.api) : undefined,
+          sessionScope: this.sessionAllowed(r) ? item?.api?.url : undefined, available: r.kind === "save" || !!item,
           operation: r.kind === "access" ? operationFor(r.provider) : undefined };
       });
+  }
+
+  /** Only reading, and only with an alias this session can already find. */
+  private sessionAllowed(req: Request) {
+    return req.http?.method === "GET" && req.duration === "session";
   }
 
   share(body: Body) {
@@ -184,8 +220,9 @@ export class VaultRequests {
       throw new McpError("This credential has no approved API address. Ask the user to set one in Vault under Manage → Edit details.");
     }
     const http = work.http && apiRequest(item.api!, work.http);
+    const via = http?.method === "GET" && !once && this.mayRead(item) ? "session" as const : undefined;
     if (once) ticket.state = "used"; // reserve before any asynchronous window launch
-    return this.request({ kind, alias: item.alias, provider: item.provider, query, task, http, itemId: item.id,
+    return this.request({ kind, alias: item.alias, provider: item.provider, query, task, http, via, itemId: item.id,
       updatedAt: item.updatedAt, duration: once ? "once" : "session" }, once ? ticket.expiresAt : undefined);
   }
 
@@ -196,12 +233,16 @@ export class VaultRequests {
     return req;
   }
 
-  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill" | "duration" | "task" | "http">,
+  private async request(details: Pick<Request, "kind" | "alias" | "provider" | "itemId" | "query" | "updatedAt" | "prefill" | "duration" | "task" | "http" | "via">,
     expiresAt = this.now() + 300_000) {
     this.expire();
     if ([...this.entries.values()].filter(r => r.state === "pending").length >= 5 || this.entries.size >= 100) throw new McpError("Request limit reached.");
     const req: Request = { ...details, caller: this.caller, id: randomUUID(), expiresAt, state: "pending" };
     this.entries.set(req.id, req);
+    if (req.via) {
+      req.state = "approved";
+      return { requestId: req.id, state: req.state, allowedBy: req.via, ...this.timing(req) };
+    }
     const scope = this.scope!;
     if (req.kind === "save" && !req.prefill && validPrivateInput(req)) {
       req.terminal = true;
@@ -237,6 +278,7 @@ export class VaultRequests {
 
   private shared(approval: Request) {
     const item = this.current(approval);
+    if (approval.via && (!item || !this.mayRead(item))) throw new VaultError("access-changed");
     if (!item || (!approval.task && !(approval.http ? item.api : operationFor(item.provider)))) {
       throw new VaultError("not-available");
     }
@@ -260,9 +302,18 @@ export class VaultRequests {
 
   decide(id: unknown, allow: boolean, body: Body = {}) {
     const req = this.get(id, "pending");
+    const session = body.scope === "session";
     if (allow) {
-      if (req.kind !== "access") throw new VaultError("invalid-request");
-      this.shared(req);
+      if (req.kind !== "access" || (body.scope !== undefined && !(session && this.sessionAllowed(req)))) {
+        throw new VaultError("invalid-request");
+      }
+      const item = this.shared(req);
+      if (session) {
+        this.store.record("approved", item.id, this.caller, describeScope(item.api!), "session");
+        this.readable.set(item.id, item.updatedAt);
+        req.state = "approved";
+        return;
+      }
       if (req.task) req.consent = consentFor(this.reviewRemote(id), body);
     }
     const state = allow ? "approved" : "denied";
@@ -292,7 +343,7 @@ export class VaultRequests {
   /** Other Vault processes can lock, replace or revoke during network I/O. */
   private watch(req: Request, controller: AbortController) {
     const timer = setInterval(() => {
-      try { if (!this.current(req)) controller.abort(); } catch { controller.abort(); }
+      try { this.shared(req); } catch { controller.abort(); }
     }, 250);
     return () => clearInterval(timer);
   }
@@ -340,7 +391,7 @@ export class VaultRequests {
           }, provenance);
           this.shared(req);
           if (signal.aborted) throw new VaultError("access-changed");
-          this.store.record("success", item.id, this.caller, describe(req) + " · HTTP " + reply.status);
+          this.store.record("success", item.id, this.caller, describe(req) + " · HTTP " + reply.status, req.via);
           return reply;
         } finally { stopWatching(); }
       }
@@ -359,12 +410,18 @@ export class VaultRequests {
       if (!this.store.protection.status().locked) {
         const reason = running?.aborted ? (running.reason?.name === "TimeoutError" ? "timed out" : "stopped")
           : error instanceof VaultError ? error.code.replaceAll("-", " ") : "stopped";
-        this.store.record("failed", req.itemId, this.caller, describe(req) + " · " + reason);
+        this.store.record("failed", req.itemId, this.caller, describe(req) + " · " + reason, req.via);
       }
       if (error instanceof VaultError && error.code === "tls-verification-required") {
         throw new McpError("Vault requires TLS verification. Restore certificate checks in the host and request approval again.");
       }
       throw new McpError("Action could not complete. Check the local Vault and request a new approval.");
+    } finally {
+      // Long reading must not fill the list of reviewed requests.
+      if (req.via && this.entries.delete(req.id)) {
+        this.ended.set(req.id, req.state);
+        this.trimEnded();
+      }
     }
   }
 
@@ -432,7 +489,7 @@ export class VaultRequests {
       },
       {
         name: "vault_request_api",
-        description: "Request one HTTPS call to any service with a shared credential. The url must be under the api address from vault_search or vault_request_status. Vault adds the key itself. The user reviews the exact method, URL, headers and body. Never include keys or other secrets. Wait for approved, then call vault_run_action. It returns the status and reply text. Redirects are not followed.",
+        description: "Request one HTTPS call to any service with a shared credential. The url must be under the api address from vault_search or vault_request_status. Vault adds the key itself. The user reviews the exact method, URL, headers and body. Never include keys or other secrets. Wait for approved, then call vault_run_action. The user can allow GET for the session. Then a GET with the same credential returns approved at once. It returns the status and reply text. Redirects are not followed.",
         inputSchema: schema({ itemId: str, method: { type: "string", enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
           url: { type: "string", description: "Full HTTPS URL with any query parameters." },
           headers: { type: "object", additionalProperties: str, description: "Extra headers without authentication, for example Accept." },
@@ -468,6 +525,7 @@ export class VaultRequests {
   close() {
     this.stop.abort();
     this.entries.clear();
+    this.readable.clear();
     this.store.endSession(this.caller);
   }
 }
@@ -491,6 +549,10 @@ export function editVault(store: VaultStore, requests: VaultRequests | undefined
       requests.share(body);
       break;
     case "revoke": store.revoke(id(), field(body.caller)); break;
+    case "stop-reads":
+      if (!requests) throw new VaultError("invalid-caller");
+      requests.stopReads(id());
+      break;
     case "clear": store.clearActivity(); break;
     case "review-action":
       if (!requests) throw new VaultError("invalid-request");
