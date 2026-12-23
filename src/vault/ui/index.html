@@ -13,7 +13,28 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <div class="shell">
+  <section id="locked" hidden aria-labelledby="locked-title">
+    <div class="box stack">
+      <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
+      <div><small>Agent Vault</small><h1 id="locked-title">Vault locked</h1></div>
+      <p id="unlock-help"></p>
+      <small>Unlocking does not open every credential. Each one asks you the first time a session uses it.</small>
+      <p id="still-open" hidden><span></span><button type="button" id="lock-rest">Lock all</button></p>
+      <p id="lock-request" hidden></p>
+      <button type="button" class="primary" id="unlock" aria-describedby="unlock-help">Unlock Vault</button>
+      <p id="unlock-error" role="alert" hidden></p>
+      <a id="return-manager" href="/" hidden>Back to Harness Manager</a>
+    </div>
+  </section>
+  <section id="unavailable" hidden aria-labelledby="offline-title">
+    <div class="box stack">
+      <div><small>Agent Vault</small><h1 id="offline-title" tabindex="-1">Vault unavailable</h1></div>
+      <p id="offline-help" role="alert"></p>
+      <button type="button" id="retry" class="primary">Retry connection</button>
+      <p id="retry-status" role="status"></p>
+    </div>
+  </section>
+  <div id="workspace" class="shell" hidden>
     <aside id="sidebar">
       <a class="brand" href="#keys">
         <svg aria-hidden="true" class="mark" width="32" height="32" viewBox="0 0 32 32" fill="none">
@@ -27,7 +48,11 @@
       <div class="nav-title">Workspace</div>
       <a class="nav-link" href="#keys" aria-current="page">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="5"/><path d="m12 12 8 8m-2-2 3-3m-6 0 2-2"/></svg>
-        Keys <span class="count" id="key-count">–</span>
+        Credentials <span class="count" id="key-count">–</span>
+      </a>
+      <a class="nav-link" href="#authenticator">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+        Authenticator <span class="count" id="account-count">–</span>
       </a>
       <a class="nav-link" href="#approvals">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/></svg>
@@ -47,6 +72,8 @@
       </button>
       <span class="mobile-name">Agent Vault</span>
       <div class="cluster sync"><span class="scope" id="storage">System key store</span><small id="updated"></small></div>
+      <button type="button" id="interval" hidden title="Change automatic lock time" aria-label="Change automatic lock time"></button>
+      <button type="button" id="lock" hidden title="Lock all Vault sessions using this data directory"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>Lock all</button>
       <button type="button" id="theme" aria-label="Switch theme">
         <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
         <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
@@ -57,22 +84,23 @@
     </header>
     <main id="main" tabindex="-1" class="stack">
       <div class="split heading">
-        <div><h1 id="view-title">API keys</h1><p id="description"></p></div>
+        <div><h1 id="view-title">Credentials</h1><p id="description"></p></div>
+        <button class="primary" id="add-account" type="button" hidden>Add account</button>
         <button class="primary" id="add" type="button" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add key
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add credential
         </button>
       </div>
       <div id="problem" class="notice bad" role="alert" hidden></div>
       <div id="context" class="notice" hidden></div>
-      <div id="summary" role="group" aria-label="Key visibility" hidden></div>
       <div class="box stack">
     <div class="tools">
       <label class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
         <input id="search" type="search" placeholder="Search by alias or service" aria-label="Search by alias or service" autocomplete="off" spellcheck="false">
       </label>
-      <select id="sort" aria-label="Sort keys">
+      <select id="sort" aria-label="Sort credentials">
         <option value="recent">Recently updated</option>
+        <option value="expiry">Expiring first</option>
         <option value="alias">Alias A–Z</option>
         <option value="service">Service A–Z</option>
       </select>
@@ -85,21 +113,25 @@
     </section>
       </div>
       <details id="help" class="box">
-        <summary>How does sharing work?</summary>
-        <p>Storage-only keys can be saved and found by alias. To share an alias, ask your agent to open Vault and choose Manage in that session. The agent can find the alias, service and entry ID until you revoke access or the session closes.</p>
-        <p>Brave Search also supports a single search after you review the query. Approving a search does not grant ongoing use.</p>
+        <summary>How do I use a saved credential with an agent?</summary>
+        <p><strong>Save privately.</strong> Enter the credential here. You can name the only programs that may use it, such as psql.</p>
+        <p><strong>Work as usual.</strong> When a command fails because a key is missing, the agent finds the alias and runs the command again through Vault. Vault fills in the key for that command only.</p>
+        <p><strong>Allow it once per session.</strong> Vault asks the first time a session uses a credential, not for every command. Activity lists each use. To end it, use Lock all or Manage → Revoke.</p>
       </details>
     </main>
   </div>
   <div id="notice" role="status" hidden></div>
   <dialog id="modal" aria-labelledby="title">
     <form id="editor" method="dialog" autocomplete="off">
-      <h2 id="title"></h2>
+      <header><h2 id="title" tabindex="-1"></h2><span id="expiry"></span>
+        <button id="close" type="button" hidden aria-label="Close and decide later" title="Close. The request stays pending until it expires."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
       <div id="fields"></div>
       <p role="alert" id="form-error" hidden></p>
       <div class="buttons">
+        <span id="aside"></span>
         <button id="cancel" type="button">Cancel</button>
         <button id="submit" type="submit" class="primary">Confirm</button>
+        <span id="extra"></span>
       </div>
     </form>
   </dialog>

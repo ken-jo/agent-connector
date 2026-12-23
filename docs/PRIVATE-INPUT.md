@@ -79,7 +79,7 @@ with a letter or number and may contain spaces, dots, underscores and hyphens
 the outcome immediately. After eight seconds the MCP tool returns a pending
 request ID. Use `vault_request_status` to check it. Terminal input expires
 within five minutes. Sharing, rotation and search approvals remain in the
-browser. Terminal saves never automatically grant alias visibility.
+browser. Agents can find the alias of a terminal save, but the first use still asks you.
 
 ## Public choices and approvals
 

@@ -67,41 +67,69 @@ describe("Agent Vault store", () => {
     expect(existsSync(join(dir, "vault", "secrets", "file-store.json"))).toBe(false);
   });
 
-  it("uses metadata-only searches and keeps each caller's visibility independent", () => {
+  it("finds aliases, services and programs without reading a key", () => {
     const key = store.create("Company Search", "brave-search", value);
-    const second = new VaultStore(dir, { platform: "linux", exec });
+    const db = store.create("Shop", "generic", value, { kind: "pat", tags: ["private-label"], scopes: [] }, undefined, ["psql"]);
     vi.mocked(exec).mockClear();
-    expect(store.search(caller, "")).toEqual([]);
-    const first = store.grant(key.id, caller);
-    const { updatedAt } = second.grant(key.id, other);
-    const visible = store.search(caller, "COMPANY");
-    expect(visible).toEqual([first]);
-    expect(store.search(other, "brave")).toEqual([{ ...key, updatedAt, grants: [other] }]);
-    expect(store.search(other, "missing")).toEqual([]);
-    second.revoke(key.id, caller);
-    expect(store.search(caller, "")).toEqual([]);
-    expect(store.search(other, "")).toHaveLength(1);
+    expect(store.search("")).toEqual([key, db]);
+    expect(store.search("COMPANY")).toEqual([key]);
+    expect(store.search("brave")).toEqual([key]);
+    expect(store.search("psql")).toEqual([db]);
+    expect(store.search("private-label")).toEqual([]);
+    expect(store.find(" shop ")).toEqual(db);
+    expect(store.find("sho")).toBeUndefined();
     expect(exec).not.toHaveBeenCalled();
-    expect(store.activity().map(e => e.action)).toEqual(["revoked", "granted", "granted", "created"]);
-    expect(store.withSecret(key.id, secret => secret === value, { caller: other, updatedAt })).toBe(true);
-    expect(() => store.withSecret(key.id, () => true, { caller, updatedAt: first.updatedAt })).toThrow("access-changed");
   });
 
-  it("rejects stale approvals even after re-grant or a rapid rotation before reading", () => {
-    const { id } = store.create("Company", "brave-search", value);
-    const approval = { caller, updatedAt: store.grant(id, caller).updatedAt };
-    expect(store.withSecret(id, secret => secret === value, approval)).toBe(true);
-    const run = vi.fn();
-    vi.mocked(exec).mockClear();
-    expect(() => store.withSecret(id, run, { ...approval, caller: other })).toThrow("access-changed");
+  it("releases a key only for the current grant of that session", () => {
+    const { id } = store.create("Company", "generic", value);
+    expect(() => store.release(id, caller, "", "Command")).toThrow("access-changed");
+    const first = store.grant(id, caller);
+    expect(store.release(id, caller, first, "Command · psql")).toBe(value);
+    expect(store.activity()[0]).toMatchObject({ action: "success", caller, id, detail: "Command · psql" });
+    expect(() => store.release(id, other, first, "Command")).toThrow("access-changed");
     store.revoke(id, caller);
     const next = store.grant(id, caller);
-    expect(next.updatedAt > approval.updatedAt).toBe(true);
-    expect(() => store.withSecret(id, run, approval)).toThrow("access-changed");
+    expect(next > first).toBe(true);
+    vi.mocked(exec).mockClear();
+    expect(() => store.release(id, caller, first, "Command")).toThrow("access-changed");
     expect(exec).not.toHaveBeenCalled();
-    store.rotate(id, "fixture-rotated");
-    expect(() => store.withSecret(id, run, { caller, updatedAt: next.updatedAt })).toThrow("access-changed");
-    expect(run).not.toHaveBeenCalled();
+    expect(store.granted(id, caller, next)).toBe(true);
+    expect(store.release(id, caller, next, "Command")).toBe(value);
+  });
+
+  it.each<[string, (id: string, revision: string) => void]>([
+    ["a new key", id => store.rotate(id, "fixture-rotated")],
+    ["new details", (id, revision) => store.updateDetails(id, { kind: "pat", tags: [], scopes: [] }, revision)],
+    ["another program list", (id, revision) => store.updatePrograms(id, revision, ["psql"])],
+    ["session cleanup", () => store.endSession(caller)],
+  ])("%s ends the grant", (_name, change) => {
+    const { id, updatedAt } = store.create("Company", "generic", value);
+    const grant = store.grant(id, caller);
+    change(id, updatedAt);
+    expect(store.granted(id, caller, grant)).toBe(false);
+    expect(() => store.release(id, caller, grant, "Command")).toThrow("access-changed");
+    expect(store.list()[0]!.grants).toEqual([]);
+  });
+
+  it("keeps the program list through a rotation and records each change", () => {
+    const { id, updatedAt } = store.create("Shop", "generic", value, undefined, undefined, ["psql"]);
+    expect(store.rotate(id, "fixture-rotated").programs).toEqual(["psql"]);
+    expect(() => store.updatePrograms(id, updatedAt, ["psql", "node"])).toThrow("access-changed");
+    store.updatePrograms(id, store.list()[0]!.updatedAt, ["psql", "node"]);
+    expect(store.activity()[0]).toMatchObject({ action: "updated", detail: "Only for · psql, node" });
+    for (const bad of [["psql --all"], ["/usr/bin/psql"], ["psql", "PSQL"], "psql", Array(13).fill("x")]) {
+      expect(() => store.updatePrograms(id, store.list()[0]!.updatedAt, bad)).toThrow("invalid-programs");
+    }
+    expect(store.updatePrograms(id, store.list()[0]!.updatedAt, [])).not.toHaveProperty("programs");
+    expect(store.activity()[0]!.detail).toBe("Only for · any program");
+  });
+
+  it("ends a session without the keys it may keep", () => {
+    const [a, b] = ["A key", "B key"].map(alias => store.create(alias, "generic", value).id) as [string, string];
+    store.grant(a, caller); store.grant(b, caller); store.grant(b, other);
+    store.endSession(caller, [a]);
+    expect(store.list().map(item => item.grants)).toEqual([[caller], [other]]);
   });
 
   it("rotates in place and removes both old and deleted credentials", () => {
@@ -205,13 +233,12 @@ it("validates local metadata and blocks expired keys before backend lookup", () 
   const details = { kind: "pat", tags: ["work"], scopes: ["read:docs"], expiresOn: "2020-01-01" };
   const item = store.create("Work", "generic", value, details);
   expect(store.list()[0]?.details).toEqual(details);
-  store.grant(item.id, caller);
-  expect(store.search(caller, "")[0]).not.toHaveProperty("details");
-  expect(store.search(caller, "", true)).toEqual([]);
+  expect(() => store.grant(item.id, caller)).toThrow("not-available");
+  expect(store.search("")).toEqual([]);
   vi.mocked(exec).mockClear();
   expect(() => store.withSecret(item.id, () => true)).toThrow("key-expired");
   expect(exec).not.toHaveBeenCalled();
-  expect(() => store.updateDetails(item.id, details, item.updatedAt)).toThrow("access-changed");
+  expect(() => store.updateDetails(item.id, details, "")).toThrow("access-changed");
   for (const invalid of [{ tags: [value] }, { kind: "unsafe" }, { expiresOn: "2026-02-30" },
       { scopes: ["bad\nlabel"] }, { extra: "field" }]) {
     expect(() => store.create("Another", "generic", value, { ...details, ...invalid })).toThrow();
@@ -219,4 +246,125 @@ it("validates local metadata and blocks expired keys before backend lookup", () 
   store.updateDetails(item.id, { ...details, expiresOn: "2099-01-01" }, store.list()[0]!.updatedAt);
   expect(store.activity()[0]?.action).toBe("updated");
   expect(store.withSecret(item.id, v => v === value)).toBe(true);
+});
+
+describe("Vault device protection", () => {
+  it.each(["darwin", "win32"] as const)("blocks every data operation on a new %s process", async platform => {
+    const verify = vi.fn(async () => "verified" as const);
+    const guarded = new VaultStore(dir, { platform, exec, verify });
+    const item = store.create("private", "generic", value);
+    vi.mocked(exec).mockClear();
+    const use = vi.fn();
+    const blocked = [
+      () => guarded.list(), () => guarded.search(""), () => guarded.activity(),
+      () => guarded.create("another", "generic", value), () => guarded.rotate(item.id, value),
+      () => guarded.delete(item.id), () => guarded.grant(item.id, caller), () => guarded.revoke(item.id, caller),
+      () => guarded.clearActivity(), () => guarded.withSecret(item.id, use),
+      () => guarded.updateDetails(item.id, { kind: "pat", tags: [], scopes: [] }, item.updatedAt),
+      () => guarded.updatePrograms(item.id, item.updatedAt, ["psql"]), () => guarded.lockAll(30),
+    ];
+    for (const run of blocked) expect(run).toThrow("vault-locked");
+    expect(use).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(await guarded.protection.unlock()).toMatchObject({ locked: false, minutes: 5 });
+    expect(guarded.list()[0]?.alias).toBe("private");
+    expect(new VaultStore(dir, { platform, exec, verify }).protection.status().locked).toBe(true);
+    guarded.protection.close();
+  });
+
+  it("rejects cancellation, unavailable devices and provider errors without persisting access", async () => {
+    for (const verify of [
+      async () => "cancelled" as const, async () => "unavailable" as const,
+      async () => { throw Error(value); },
+    ]) {
+      const guarded = new VaultStore(dir, { platform: "win32", exec, verify });
+      await expect(guarded.protection.unlock()).rejects.toThrow(/^verification-(unavailable|cancelled)$/);
+      expect(guarded.protection.status().locked).toBe(true);
+      expect(() => guarded.list()).toThrow("vault-locked");
+    }
+    expect(existsSync(join(dir, "vault", "index.json"))).toBe(false);
+  });
+
+  it("enforces a fixed deadline unaffected by polling or repeated unlock calls", async () => {
+    vi.useFakeTimers();
+    try {
+      const verify = vi.fn(async () => "verified" as const);
+      const guarded = new VaultStore(dir, { platform: "darwin", exec, verify });
+      const first = await guarded.protection.unlock();
+      const lifetime = guarded.protection.requireOpen();
+      vi.advanceTimersByTime(299_999);
+      guarded.list();
+      expect(await guarded.protection.unlock()).toEqual(first);
+      expect(verify).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(lifetime.aborted).toBe(true);
+      expect(() => guarded.list()).toThrow("vault-locked");
+      await guarded.protection.unlock();
+      vi.setSystemTime(Date.now() - 60_000);
+      expect(guarded.protection.status().locked).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("serializes prompts and prevents late verification from undoing a lock in another host", async () => {
+    let finish!: (v: "verified") => void;
+    const slow = new VaultStore(dir, { platform: "darwin", exec,
+      verify: () => new Promise(resolve => { finish = resolve; }) });
+    const other = new VaultStore(dir, { platform: "darwin", exec, verify: async () => "verified" });
+    const pending = slow.protection.unlock();
+    await expect(slow.protection.unlock()).rejects.toThrow("busy");
+    await other.protection.unlock();
+    expect(() => other.lockAll(0)).toThrow("invalid-input");
+    other.lockAll(1);
+    finish("verified");
+    await expect(pending).rejects.toThrow("verification-cancelled");
+    expect(slow.protection.status()).toMatchObject({ minutes: 1, locked: true });
+    expect(other.protection.status().locked).toBe(true);
+    const state = JSON.parse(readFileSync(join(dir, "vault", "index.json"), "utf8"));
+    expect(Object.keys(state.protection).sort()).toEqual(["epoch", "minutes"]);
+  });
+});
+
+const host = { host: "example.internal", port: 22, username: "test-user" };
+const privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "Z".repeat(3600) + "\n-----END OPENSSH PRIVATE KEY-----\n";
+const annotations = (kind: string) => ({ kind, tags: ["work"], scopes: [] });
+it.each([
+  ["ssh-login", host],
+  ["ssh-key", host],
+  ["account", { url: "https://example.test/login", username: "test-user" }],
+  ["database", { ...host, port: 5432, engine: "postgresql", database: "reports" }],
+] as const)("stores %s profiles in the native store and exposes only connection fields to the editor", (kind, connection) => {
+  const data = kind === "ssh-key" ? { connection, privateKey, passphrase: value } : { connection, password: value };
+  const item = store.create("Demo", "generic", data, annotations(kind));
+  expect(store.connection(item.id, item.updatedAt)).toEqual(connection);
+  expect(() => store.withSecret(item.id, String)).toThrow("not-available");
+  expect(() => store.updateDetails(item.id, annotations("api-key"), item.updatedAt)).toThrow("invalid-details");
+  if (kind === "ssh-key") expect(accounts.size).toBeGreaterThan(1);
+  expect(() => store.connection(item.id, "")).toThrow("access-changed");
+  const grant = store.grant(item.id, caller);
+  expect(store.release(item.id, caller, grant, "Command")).toBe(kind === "ssh-key" ? privateKey : value);
+  const visible = JSON.stringify([store.activity(),store.search(""),store.list()]) +
+    readFileSync(join(dir,"vault","index.json"),"utf8");
+  for (const v of [connection.username, value, privateKey.slice(0, 35), "example.internal"]) expect(visible).not.toContain(v);
+  expect(store.search(host.username)).toEqual([]);
+  const revision = store.list()[0]!.updatedAt;
+  const replacement = { ...connection, username: "new-user" };
+  const updated = store.rotate(item.id, { ...data, connection: replacement }, annotations(kind), revision);
+  expect(store.connection(item.id, updated.updatedAt)).toEqual(replacement);
+  store.delete(item.id);
+  expect(accounts.size).toBe(0);
+});
+it("does not repurpose a login as a provider key, accept arbitrary fields or replace a good key on failed writes", () => {
+  const data = { connection: host, privateKey, passphrase: value };
+  const details = annotations("ssh-key");
+  expect(() => store.create("Demo","brave-search",data,details)).toThrow();
+  expect(() => store.create("Demo","generic",{...data,privateKey:"wrong"},details)).toThrow();
+  expect(() => store.create("Demo","generic",{...data,connection:{...host,password:value}},details)).toThrow();
+  const item = store.create("Demo","generic",data,details);
+  failWrites = true;
+  expect(() => store.rotate(item.id,data,details,item.updatedAt)).toThrow();
+  failWrites = false;
+  expect(store.connection(item.id,item.updatedAt)).toEqual(host);
+  store.delete(item.id);
+  expect(accounts.size).toBe(0);
 });

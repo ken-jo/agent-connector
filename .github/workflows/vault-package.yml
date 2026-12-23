@@ -1,0 +1,92 @@
+name: Vault package
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    outputs:
+      sha256:
+        value: ${{ jobs.package.outputs.sha256 }}
+      version:
+        value: ${{ jobs.package.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:vault
+      - name: Check and pack the source-only candidate
+        id: pack
+        env:
+          RELEASE: ${{ inputs.release }}
+          REVIEW: ${{ inputs.release && vars.VAULT_RELEASE_EVIDENCE || '' }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./packages/agent-vault/package.json').version")"
+          if [[ "$RELEASE" == "true" ]]; then
+            test "$GITHUB_REF" = "refs/tags/vault-v$version"
+            export VAULT_RELEASE_EVIDENCE="$RUNNER_TEMP/review.json"
+            printf '%s' "$REVIEW" > "$VAULT_RELEASE_EVIDENCE"
+            node scripts/check-vault-release.mjs --output vault.tgz
+          else
+            node scripts/check-vault-release.mjs --candidate vault.tgz
+          fi
+          echo "sha256=$(sha256sum vault.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-package
+          path: vault.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+  install:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: vault-package
+      - name: Check archive digest
+        env:
+          EXPECTED: ${{ needs.package.outputs.sha256 }}
+        run: node -e "require('node:assert/strict').equal(require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync('vault.tgz')).digest('hex'),process.env.EXPECTED)"
+      - run: npm ci
+      - run: node scripts/verify-vault-package.mjs vault.tgz
+      - if: runner.os == 'macOS'
+        run: node --import tsx scripts/verify-vault-keychain.mjs
+      - if: runner.os == 'Linux'
+        run: |
+          npm run typecheck
+          npm run test:single -- tests/vault tests/local
+          npm ci --prefix site
+          node --test tests/vault/ui.browser.mjs
+          npm run build:vault
+          xvfb-run -a node --test tests/vault/tabs.browser.mjs

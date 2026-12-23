@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Added
+
+- Agents can run their own commands with saved credentials: `agent-vault run --env PGPASSWORD=shop-db -- psql …`. Vault puts the value in that one process and hides it in the output. It asks once when a session first uses a credential, not for each command. You can keep a single credential open for the session after the automatic lock.
+- A credential can be limited to programs such as `psql`. An agent can ask you to extend the list with `vault_request_program`.
+- Agent Vault can use an API key with any HTTPS service. Set the key's API address and how the service expects it (Bearer, custom header, query parameter or Basic authentication). The new `vault_request_api` tool proposes one request under that address. You review the exact method, URL, headers and body, and Vault adds the key itself. Previously only Brave Search keys could be used.
+- You can allow an API key's GET requests for the current session instead of one at a time. Writes still need a review each. Activity marks requests that ran under the allowance.
+- On Windows, the Windows Hello prompt takes focus after you choose Unlock, so you can use it without clicking it first.
+- The locked Vault screen shows when a waiting agent request expires, without revealing the request. `vault_request_status` tells the agent what a request waits for and how long is left, and separates denied, expired and locked requests.
+- Vault activity records what each approval, denial and result covered, such as `GET api.github.com/user/repos?… · HTTP 200`. Keys, query values, bodies and replies are left out.
+
+### Changed
+
+- Agent Vault keeps one browser tab per session. Requests appear in the tab in view, a hidden tab is replaced, and tabs close when their request or session ends. Before, each request opened another tab.
+- Agents can find the alias of every saved credential. Using one still needs your permission. The Private and Discoverable setting and `vault_request_share` are gone.
+- Install names each environment variable that ends up as plain text in a host config, and creates such a config readable only by the user. Existing files keep their mode.
+
+### Removed
+
+- The fixed SSH and database checks in `vault_request_access`. Use `agent-vault run` with the usual command line tools. Saved SSH and database credentials keep working.
+
 ### Fixed
 
 - Installing or uninstalling a connector keeps the comments, order and layout of the host's JSON, TOML and YAML config. Only the connector's own entries change. A TOML or YAML config that cannot be parsed is now reported and left untouched instead of being replaced.
@@ -9,10 +29,6 @@
 - Connectors installed at the same time no longer overwrite each other's entries. Commands that change host configs take turns, and each JSON, TOML or YAML config is replaced in one step.
 - Installing a connector built on an older agent-connector no longer downgrades the launcher that all connectors share.
 - `npm:` and archive sources install when the temp directory and the data directory are on different file systems.
-
-### Changed
-
-- Install names each environment variable that ends up as plain text in a host config, and creates such a config readable only by the user. Existing files keep their mode.
 
 ## 0.9.0 — 2026-12-14
 

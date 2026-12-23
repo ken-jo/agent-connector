@@ -73,6 +73,13 @@ jobs:
       # broken example FAIL CI instead of shipping.
       - run: npm test
 
+  vault-package:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/vault-package.yml
+
   site:
     runs-on: ubuntu-latest
     steps:

@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { describe, expect, it, vi } from "vitest";
-import { serveStdio, type McpTool } from "../../src/manager/stdio.js";
+import { serveStdio, type McpTool } from "../../src/sdk/stdio.js";
 
 const form = {
   message: "Continue?",

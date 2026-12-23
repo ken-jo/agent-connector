@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-vault",
+  "version": "0.1.0-rc.6",
+  "description": "A local key vault and dedicated MCP server for user-approved agent actions."
+}

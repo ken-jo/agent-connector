@@ -1,4 +1,4 @@
-import { cpSync } from "node:fs";
+import { cpSync, rmSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 export default defineConfig({
@@ -17,6 +17,11 @@ export default defineConfig({
   dts: true,
   clean: true,
   async onSuccess() {
+    // tsup's JS cleanup leaves old native binaries from previous builds.
+    rmSync("dist/native", { recursive: true, force: true });
+    for (const file of ["Info.plist", "agent-vault-auth.m"]) cpSync("src/vault/native/" + file, "dist/native/" + file);
+    cpSync("node_modules/jsqr/dist/jsQR.js", "dist/vault/ui/jsQR.js");
+    cpSync("node_modules/jsqr/LICENSE", "dist/vault/jsQR-LICENSE");
     for (const area of ["local", "manager", "vault"]) {
       cpSync(`src/${area}/ui`, `dist/${area}/ui`, { recursive: true });
     }

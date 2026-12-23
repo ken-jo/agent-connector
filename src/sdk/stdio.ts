@@ -115,10 +115,10 @@ class Forms {
 export async function serveStdio(
   name: string,
   tools: readonly McpTool[],
-  { input = process.stdin, output = process.stdout, elicitationTimeoutMs = 60_000 }:
-    { input?: Readable; output?: Writable; elicitationTimeoutMs?: number } = {},
+  { input = process.stdin, output = process.stdout, version = resolveOwnVersion(), elicitationTimeoutMs = 60_000 }:
+    { input?: Readable; output?: Writable; version?: string; elicitationTimeoutMs?: number } = {},
 ): Promise<void> {
-  const serverInfo = { name, version: resolveOwnVersion() };
+  const serverInfo = { name, version };
   let initialized = false;
   let mode: FormMode | undefined;
   let connected = true;

@@ -1,10 +1,15 @@
-/** Optional local annotations. These fields never cross the MCP boundary. */
+/** Local annotations. Suggestions are accepted on input, never returned over MCP. */
 export interface KeyDetails {
-  kind: "api-key" | "pat" | "token";
+  kind: "api-key" | "pat" | "token" | "ssh-login" | "ssh-key" | "account" | "database";
   expiresOn?: string;
   tags: string[];
   scopes: string[];
 }
+
+export const kindLabels: Record<KeyDetails["kind"], string> = {
+  "api-key": "API key", pat: "Personal access token", token: "Access token", "ssh-login": "SSH login",
+  "ssh-key": "SSH private key", account: "Account login", database: "Database",
+};
 
 export function expired(details?: KeyDetails) {
   return !!details?.expiresOn && details.expiresOn <= new Date().toISOString().slice(0, 10);
@@ -23,6 +28,6 @@ export function validDetails(data: unknown): data is KeyDetails {
     const date = new Date(expiresOn);
     if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== expiresOn) return false;
   }
-  return (kind === "api-key" || kind === "pat" || kind === "token") &&
+  return ["api-key", "pat", "token", "ssh-login", "ssh-key", "account", "database"].includes(kind) &&
     labels(tags) && labels(scopes) && Object.keys(data).every(k => ["kind","expiresOn","tags","scopes"].includes(k));
 }

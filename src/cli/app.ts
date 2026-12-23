@@ -532,7 +532,7 @@ export const DEFAULT_PROGRAM_NAME = "agent-connector";
  */
 const COMMAND_USAGE: Record<string, string> = {
   manager: "manager [--project <dir>] [--no-open]",
-  vault: "vault [--no-open] | vault tui | vault add <public-alias> [generic|brave-search]",
+  vault: "vault [--no-open] | vault tui | vault lock | vault doctor | vault add <public-alias> [generic|brave-search]",
   "manager-mcp": "manager-mcp [--project <dir>]",
   "vault-mcp": "vault-mcp",
   detect: "detect [--json] [--project <dir>]",

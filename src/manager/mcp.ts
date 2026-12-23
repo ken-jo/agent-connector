@@ -1,5 +1,5 @@
 import { hostInteractions } from "../sdk/host-interactions.js";
-import { McpError, serveStdio, type McpTool } from "./stdio.js";
+import { McpError, serveStdio, type McpTool } from "../sdk/stdio.js";
 import type { Inventory } from "./types.js";
 
 const descriptions = {

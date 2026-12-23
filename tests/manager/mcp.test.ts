@@ -1,7 +1,7 @@
 import { PassThrough, Readable } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { managerTools } from "../../src/manager/mcp.js";
-import { McpError, serveStdio, type McpTool } from "../../src/manager/stdio.js";
+import { McpError, serveStdio, type McpTool } from "../../src/sdk/stdio.js";
 import type { Inventory } from "../../src/manager/types.js";
 
 const mocks = vi.hoisted(() => ({ inventory: vi.fn(), managerUsage: vi.fn() }));
