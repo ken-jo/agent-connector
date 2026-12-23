@@ -245,6 +245,10 @@ function renderActivity() {
   // Work that ran without its own review.
   const sessionLabels = { approved: "GET allowed for session", success: "Completed under session allowance",
     failed: "Failed under session allowance", revoked: "Session GET stopped", expired: "Session GET not used" };
+  const nextSteps = {
+    "server does not offer TLS": "Turn on TLS on the database server. If it runs on this computer and its saved host is 127.0.0.1 or ::1, the next review can allow that connection without TLS.",
+    "TLS certificate not verified": "Check that the saved host matches the server certificate and that this computer trusts its issuer.",
+  };
   const term = search.value.trim().toLowerCase();
   const rows = [];
   for (const entry of state.activity) {
@@ -252,8 +256,10 @@ function renderActivity() {
     const label = (entry.via && sessionLabels[entry.action]) || labels[entry.action] || entry.action;
     const alias = aliases.get(entry.id) || (entry.id ? "Removed credential" : "Request");
     if (![label, alias, entry.caller, entry.detail || ""].some(v => v.toLowerCase().includes(term))) continue;
+    const next = entry.action === "failed" && nextSteps[entry.detail?.split(" · ").at(-1)];
     rows.push(group("item activity",
-      group("identity", node("h3", label), node("small", alias), ...(entry.detail ? [node("small", entry.detail, "detail")] : []),),
+      group("identity", node("h3", label), node("small", alias), ...(entry.detail ? [node("small", entry.detail, "detail")] : []),
+        ...(next ? [node("small", next, "next")] : [])),
       node("div", entry.caller, "who"), node("small", date(entry.at), "when")));
   }
   $("results").textContent = rows.length + " of " + state.activity.length + " events";

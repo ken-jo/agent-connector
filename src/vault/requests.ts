@@ -57,6 +57,16 @@ function describe(req: Request) {
 }
 
 /** Every MCP process gets an independent approval inbox. No client-supplied identity. */
+/** Failures with a next step. Activity shows the reason, the agent gets both. */
+const explained: Record<string, { reason: string; message: string }> = {
+  "tls-verification-required": { reason: "tls verification required",
+    message: "Vault requires TLS verification. Restore certificate checks in the host and request approval again." },
+  "database-tls-missing": { reason: "server does not offer TLS",
+    message: "The database server does not offer TLS. The password was not sent. Do not retry unchanged. Ask the user to turn on TLS on the server. If the saved host is 127.0.0.1 or ::1, you can request again and the user can choose to allow that connection without TLS in the local Vault window." },
+  "database-tls-untrusted": { reason: "TLS certificate not verified",
+    message: "The database server's TLS certificate could not be verified. The password was not sent. Do not retry unchanged. Ask the user to check that the saved host matches the certificate and that this computer trusts its issuer." },
+};
+
 export class VaultRequests {
   readonly caller = "session-" + randomBytes(8).toString("hex");
   private readonly stop = new AbortController();
@@ -407,14 +417,13 @@ export class VaultRequests {
       return answer;
     } catch (error) {
       req.state = "failed";
+      const known = error instanceof VaultError ? explained[error.code] : undefined;
       if (!this.store.protection.status().locked) {
         const reason = running?.aborted ? (running.reason?.name === "TimeoutError" ? "timed out" : "stopped")
-          : error instanceof VaultError ? error.code.replaceAll("-", " ") : "stopped";
+          : known ? known.reason : error instanceof VaultError ? error.code.replaceAll("-", " ") : "stopped";
         this.store.record("failed", req.itemId, this.caller, describe(req) + " · " + reason, req.via);
       }
-      if (error instanceof VaultError && error.code === "tls-verification-required") {
-        throw new McpError("Vault requires TLS verification. Restore certificate checks in the host and request approval again.");
-      }
+      if (known) throw new McpError(known.message);
       throw new McpError("Action could not complete. Check the local Vault and request a new approval.");
     } finally {
       // Long reading must not fill the list of reviewed requests.

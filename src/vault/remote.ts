@@ -212,6 +212,15 @@ async function execute(task: RemoteTask, record: Credential, consent: RemoteCons
   return { count };
 }
 
+/** TLS outcomes the user can act on. Only these fixed codes leave this file.
+ * Driver messages can name hosts, accounts or certificates. */
+function tlsFailure(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === "SSL_NOT_SUPPORTED" || code === "HANDSHAKE_NO_SSL_SUPPORT") return "database-tls-missing";
+  if (code === "HANDSHAKE_SSL_ERROR" || (typeof code === "string" && untrusted.test(code))) return "database-tls-untrusted";
+}
+const untrusted = /^(ERR_TLS_CERT_ALTNAME_INVALID|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_\w+|CERT_\w+)$/;
+
 export async function runRemote(task: RemoteTask, record: Credential, consent: RemoteConsent, signal: AbortSignal) {
   // Closing the socket on cancellation may leave the driver's query pending.
   // Settle the caller independently and never forward driver diagnostics.
@@ -223,8 +232,8 @@ export async function runRemote(task: RemoteTask, record: Credential, consent: R
   try {
     signal.throwIfAborted();
     return await Promise.race([execute(task, record, consent, signal), cancelled]);
-  } catch {
-    throw new VaultError("remote-failed");
+  } catch (error) {
+    throw new VaultError((!signal.aborted && tlsFailure(error)) || "remote-failed");
   } finally {
     signal.removeEventListener("abort", abort);
   }

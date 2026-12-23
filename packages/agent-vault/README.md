@@ -113,7 +113,7 @@ Request signing (such as AWS Signature V4), OAuth token exchange, client certifi
 
 Use a restricted SSH account or a database user with SELECT access only. Check the server's SHA256 host fingerprint with its administrator and enter it locally when saving or approving SSH access. The agent cannot supply the fingerprint, target, shell command or SQL. It receives only the listed result, never raw output or rows.
 
-PostgreSQL, MySQL and MariaDB require verified TLS. For remote MySQL and MariaDB, use a DNS name matching the certificate. Only literal loopback addresses (127.0.0.1 or ::1) offer a per-request option to allow plaintext. Use simple unqualified table and column names. Use public names only, as tool inputs can appear in chat history.
+PostgreSQL, MySQL and MariaDB require verified TLS. For remote MySQL and MariaDB, use a DNS name matching the certificate. Only literal loopback addresses (127.0.0.1 or ::1) offer a per-request option to allow plaintext. When TLS is missing or the certificate cannot be verified, the check stops before the password is sent. **Activity** and the agent then see the reason and the next step. Use simple unqualified table and column names. Use public names only, as tool inputs can appear in chat history.
 
 ## Set up an authenticator
 

@@ -714,3 +714,18 @@ test("an active GET allowance is visible, can be stopped and is marked in activi
   await page.locator("#search").fill("session allowance");
   assert.equal(await page.locator(".item.activity").count(), 1);
 });
+
+test("activity explains what to do when a database has no usable TLS", async t => {
+  const { page, vault, start, open } = await fixture(t, { width: 320 });
+  const event = { at: new Date(start).toISOString(), id: vault.items[0].id, caller: "session-test", action: "failed" };
+  vault.activity = [{ ...event, detail: "Database · Check connection · server does not offer TLS" },
+    { ...event, detail: "Database · Check connection · TLS certificate not verified" },
+    { ...event, detail: "Database · Check connection · remote failed" }];
+  await open();
+  await page.evaluate(() => { location.hash = "#activity"; });
+  const rows = page.locator(".item.activity");
+  assert.match(await rows.nth(0).textContent(), /Turn on TLS.*on this computer.*without TLS/);
+  assert.match(await rows.nth(1).textContent(), /certificate.*trusts/);
+  assert.equal(await rows.nth(2).locator(".next").count(), 0);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
