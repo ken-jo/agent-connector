@@ -93,7 +93,7 @@ it("withdraws approvals when a second reader redeems the same link", async () =>
   expect(await invoke(app.requests!, "vault_search", {})).toHaveLength(1);
   expect((await openSession(link)).error).toBe("launch-reused");
   expect(await invoke(app.requests!, "vault_search", {})).toEqual([]);
-  await expect(invoke(app.requests!, "vault_request_status", { requestId })).rejects.toThrow("invalid-request");
+  expect(await invoke(app.requests!, "vault_request_status", { requestId })).toEqual({ state: "locked" });
   // A new request opens a new link and starts over.
   await invoke(app.requests!, "vault_request_share", { alias: "Search" });
   expect((await (await client(open.mock.calls[1]![0]))("vault")).data.requests).toHaveLength(1);
@@ -365,7 +365,7 @@ it("offers a non-secret editable credential draft and returns no connection deta
   const session = app.requests!;
   const prefill = { kind:"ssh-login", host:"dev.example.test", port:22, username:"dev", tags:["cloud"], scopes:["read"], expiresOn:"2099-11-10" };
   const request = await invoke(session,"vault_request_save",{alias:"Dev",provider:"generic",prefill});
-  expect(Object.keys(request).sort()).toEqual(["expiresAt","requestId","state"]);
+  expect(Object.keys(request).sort()).toEqual(["expiresAt","expiresInSeconds","requestId","state","waitingFor"]);
   const api = await client(open.mock.calls[0]![0]);
   const requestId = request.requestId;
   expect((await api("vault")).data.requests[0].prefill).toEqual(prefill);
@@ -399,14 +399,15 @@ it("discloses a one-time reference only after a local decision and binds it to o
   const b = new VaultRequests(store, async () => {}, send);
   const key = store.create("Search", "brave-search", value);
   const request = await invoke(a, "vault_request_share", { alias: "Search" });
-  expect(Object.keys(request).sort()).toEqual(["expiresAt", "requestId", "state"]);
+  expect(Object.keys(request).sort()).toEqual(["expiresAt", "expiresInSeconds", "requestId", "state", "waitingFor"]);
   const decision = { requestId: request.requestId, id: key.id, revision: key.updatedAt, duration: "once" };
   expect(() => b.share(decision)).toThrow("invalid-request");
   a.share(decision);
   expect(() => a.share(decision)).toThrow("invalid-request");
   const result = await invoke(a, "vault_request_status", request);
-  expect(result).toEqual({ state: "shared", duration: "once", itemId: request.requestId, alias: key.alias, provider: key.provider });
-  expect(await invoke(a, "vault_request_status", request)).toEqual({ state: "shared" });
+  const left = { expiresAt: request.expiresAt, expiresInSeconds: expect.any(Number) };
+  expect(result).toEqual({ state: "shared", duration: "once", itemId: request.requestId, alias: key.alias, provider: key.provider, ...left });
+  expect(await invoke(a, "vault_request_status", request)).toEqual({ state: "shared", ...left });
   expect(await invoke(a, "vault_search", {})).toEqual([]);
   expect(store.list()[0]!.grants).toEqual([]);
   const use = { itemId: result.itemId, query: "example" };
@@ -455,7 +456,7 @@ it("queues share requests while locked without revealing existence and clears se
   try {
     const request = await invoke(agent, "vault_request_share", { alias: item.alias });
     expect(verify).not.toHaveBeenCalled();
-    expect(await invoke(agent, "vault_request_status", request)).toEqual({ state: "pending" });
+    expect(await invoke(agent, "vault_request_status", request)).toMatchObject({ state: "pending", waitingFor: "unlock" });
     const choice = { id: item.id, revision: item.updatedAt, duration: "session", requestId: request.requestId };
     expect(() => agent.share(choice)).toThrow("vault-locked");
     await guarded.protection.unlock();
@@ -466,7 +467,7 @@ it("queues share requests while locked without revealing existence and clears se
     expect(store.list()[0]!.grants).toEqual([]);
     await guarded.protection.unlock();
     expect(await invoke(agent, "vault_search", {})).toEqual([]);
-    await expect(invoke(agent, "vault_request_status", request)).rejects.toThrow();
+    expect(await invoke(agent, "vault_request_status", request)).toEqual({ state: "locked" });
   } finally {
     agent.close();
     guarded.protection.close();
@@ -490,7 +491,7 @@ it("binds a reviewed database operation to its stored target without disclosing 
     await expect(invoke(agent, "vault_request_access", { ...args, ...extra })).rejects.toThrow();
   }
   const pending = await invoke(agent, "vault_request_access", args);
-  expect(Object.keys(pending).sort()).toEqual(["expiresAt", "requestId", "state"]);
+  expect(Object.keys(pending).sort()).toEqual(["expiresAt", "expiresInSeconds", "requestId", "state", "waitingFor"]);
   const ticket = { requestId: pending.requestId };
   const { plan } = (await api("vault/review-action", ticket)).data;
   expect(plan).toMatchObject({ command: 'SELECT COUNT(*) AS total FROM "invoices" WHERE "due" IS NULL',
@@ -546,4 +547,24 @@ it("requires a local SSH host pin and rejects substitutions, stale approvals and
   await expect(invoke(agent, "vault_run_action", last)).rejects.toThrow();
   expect(execute).toHaveBeenCalledOnce();
   agent.close();
+});
+
+it("a locked window learns only when a waiting request expires", async () => {
+  const guarded = new VaultStore(root, { platform: "win32", verify: async () => "verified" });
+  app = await startLocal({ mode: "vault-mcp", store: guarded, open: async () => {} });
+  const agent = app.requests!;
+  const api = await client(app.url);
+  expect(Object.keys((await api("vault")).data).sort()).toEqual(["manager", "protection"]);
+  const { requestId, expiresAt } = await invoke(agent, "vault_request_share", { alias: "Private name" });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await invoke(agent, "vault_request_save", { alias: "Another name", provider: "generic", prefill: { kind: "api-key" } });
+  const locked = (await api("vault")).data;
+  expect(locked.waiting).toEqual({ count: 2, expiresAt });
+  for (const text of ["Private name", "Another name", requestId, agent.caller, "share"]) expect(JSON.stringify(locked)).not.toContain(text);
+  // Unlocking keeps the requests and the time they had left.
+  await api("vault/unlock", {});
+  expect((await api("vault")).data.requests[0]).toMatchObject({ id: requestId, expiresAt });
+  // Locking withdraws them, so nothing is left to expire.
+  await api("vault/lock", {});
+  expect((await api("vault")).data.waiting).toBeUndefined();
 });

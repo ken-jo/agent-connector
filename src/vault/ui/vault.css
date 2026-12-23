@@ -10,6 +10,7 @@ main { max-width:1190px }
 #context,.line,.buttons { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
 #context a { margin-left:auto }
 .deadline { font:13px var(--mono); font-variant-numeric:tabular-nums }
+#lock-request { color:var(--warn); font-variant-numeric:tabular-nums }
 #fields .deadline { color:var(--warn) }
 #help summary { cursor:pointer; font-weight:550; color:var(--accent) }
 #help p { max-width:78ch; margin-top:12px }

@@ -92,7 +92,7 @@ export async function startLocalHttp(options: Options, extension?: ManagerRoutes
     if (refusal) return json(res, { error: refusal }, 403);
     if (path === "/api/vault" && req.method === "GET") {
       const protection = store.protection.status();
-      if (protection.locked) return json(res, { manager, protection });
+      if (protection.locked) return json(res, { manager, protection, waiting: requests?.waiting() });
       const pending = requests?.pending() ?? [];
       return json(res, { manager, protection, status: store.status(), items: store.list(), activity: store.activity(),
         requests: pending, caller: requests?.caller ?? null });

@@ -56,7 +56,7 @@ async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
     if (pathname === "/api/vault") {
       if (api.ended) return route.fulfill({ status: 403, json: { error: api.ended } });
       if (api.offline) return route.abort("connectionrefused");
-      return route.fulfill({ json: protection.locked ? { manager: false, protection } : vault });
+      return route.fulfill({ json: protection.locked ? { manager: false, protection, waiting: api.waiting } : vault });
     }
     if (!pathname.startsWith("/api/vault/")) return route.abort();
     const verb = pathname.split("/").pop();
@@ -590,4 +590,26 @@ test("an ended session offers no retry that cannot work", async t => {
     assert.match(await page.locator("#offline-help").textContent(), /Reopen Vault/);
     await assertClean(page);
   }
+});
+
+test("the locked screen counts down a waiting request apart from the lock timer", async t => {
+  const api = await fixture(t, { caller: "session-example", tab: "approvals", width: 320 });
+  const { page, protection, start } = api;
+  Object.assign(protection, { method: "windows-hello", locked: true, expiresAt: null });
+  const line = page.locator("#lock-request");
+  await api.open();
+  await page.locator("#unlock").waitFor();
+  assert.equal(await line.isVisible(), false);
+  api.waiting = { count: 1, expiresAt: start + 272000 };
+  await page.getByText("An agent request is waiting. Expires in 4:32").waitFor();
+  await page.clock.setFixedTime(start + 222000);
+  await page.getByText("An agent request is waiting. Expires in 0:50").waitFor();
+  api.waiting = { count: 2, expiresAt: start + 272000 };
+  await page.getByText("2 agent requests are waiting. First expires in 0:50").waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.clock.setFixedTime(start + 273000);
+  api.waiting = undefined;
+  await page.getByText("The agent request expired. Ask the agent to send it again.").waitFor();
+  assert.equal(await page.locator("#unlock").isEnabled(), true);
+  await assertClean(page);
 });

@@ -60,6 +60,8 @@ export class VaultRequests {
   private readonly stop = new AbortController();
   private scope?: AbortSignal;
   private readonly entries = new Map<string, Request>();
+  /** Outcomes kept after a lock clears the requests. No details, only states. */
+  private readonly ended = new Map<string, State | "locked">();
 
   constructor(
     readonly store: VaultStore,
@@ -68,27 +70,58 @@ export class VaultRequests {
     private readonly now = Date.now,
   ) {}
 
+  private withdraw() {
+    for (const [id, { state }] of this.entries) {
+      this.ended.set(id, state === "pending" || state === "approved" || state === "shared" ? "locked" : state);
+    }
+    this.entries.clear();
+    for (const id of this.ended.keys()) {
+      if (this.ended.size <= 100) break;
+      this.ended.delete(id);
+    }
+  }
+
+  /** The same deadline as the local window, also as a duration for the model. */
+  private timing(req: Request) {
+    if (req.state !== "pending" && req.state !== "approved" && !(req.state === "shared" && req.duration === "once")) return {};
+    const { locked, expiresAt: locksAt } = this.store.protection.status();
+    const left = (time: number) => Math.max(0, Math.floor((time - this.now()) / 1000));
+    return {
+      ...(req.state === "pending" ? { waitingFor: req.terminal ? "private-input" : locked ? "unlock" : "review" } : {}),
+      expiresAt: req.expiresAt, expiresInSeconds: left(req.expiresAt),
+      // The automatic lock withdraws requests too.
+      ...(locksAt && locksAt < req.expiresAt ? { locksInSeconds: left(locksAt) } : {}),
+    };
+  }
+
   private expire() {
     const scope = this.store.protection.scope();
     if (this.scope !== scope) {
       if (this.scope) this.store.endSession(this.caller);
-      this.entries.clear();
+      this.withdraw();
       this.scope = scope;
       scope.addEventListener("abort", () => {
-        this.entries.clear();
+        this.withdraw();
         try { this.store.endSession(this.caller); } catch { /* retry before serving the next scope */ }
       }, { once: true });
     }
     const time = this.now();
     for (const [id, req] of this.entries) {
       if (req.expiresAt > time) continue;
-      if (req.state === "pending" || req.state === "approved" || req.state === "shared") {
+      if (req.state === "pending" || req.state === "approved" || (req.state === "shared" && req.duration === "once")) {
         req.state = "expired";
         delete req.prefill;
         if (!this.store.protection.status().locked) this.store.record("expired", req.itemId ?? "", this.caller, describe(req));
       }
       if (time - req.expiresAt > 300_000) this.entries.delete(id);
     }
+  }
+
+  /** Shown while locked. Says that something waits and until when, nothing else. */
+  waiting() {
+    this.expire();
+    const times = [...this.entries.values()].filter(r => r.state === "pending" && !r.terminal).map(r => r.expiresAt);
+    return times.length ? { count: times.length, expiresAt: Math.min(...times) } : undefined;
   }
 
   pending() {
@@ -123,14 +156,19 @@ export class VaultRequests {
   }
 
   private status(id: unknown) {
-    const req = this.get(id);
-    if (req.kind !== "share" || req.state !== "shared" || req.delivered) return { state: req.state };
+    this.expire();
+    const key = field(id);
+    const ended = this.ended.get(key);
+    if (ended) return { state: ended };
+    const req = this.entries.get(key);
+    if (!req) throw new McpError("Request not found. It ended a while ago or belongs to another session. Start a new request if you still need it.");
+    if (req.kind !== "share" || req.state !== "shared" || req.delivered) return { state: req.state, ...this.timing(req) };
     const item = this.current(req);
     if (!item) throw new VaultError("access-changed");
     req.delivered = true;
     // Use a request-local handle. A one-off review never grants search access.
     return { state: req.state, duration: req.duration, alias: item.alias, provider: item.provider,
-      itemId: req.duration === "once" ? req.id : item.id, ...(item.api ? { api: item.api.url } : {}) };
+      itemId: req.duration === "once" ? req.id : item.id, ...(item.api ? { api: item.api.url } : {}), ...this.timing(req) };
   }
 
   private followUp(id: unknown, kind: "access" | "authentication", work: { query?: string; task?: RemoteTask; http?: Body } = {}) {
@@ -184,7 +222,7 @@ export class VaultRequests {
         if (outcome === "pending") void completion.then(result => {
           if (result === "unavailable") req.state = "failed";
         });
-        return { requestId: req.id, state: req.state, outcome, channel: "terminal", expiresAt: req.expiresAt };
+        return { requestId: req.id, state: req.state, outcome, channel: "terminal", ...this.timing(req) };
       }
       delete req.terminal;
     }
@@ -194,7 +232,7 @@ export class VaultRequests {
       throw new McpError(req.kind === "save" && !req.prefill ? "Local Vault UI unavailable. Start vault tui in an interactive terminal and retry with a simple public alias."
         : "Open this session on a desktop with a local Vault window to review the request.");
     }
-    return { requestId: req.id, state: req.state, expiresAt: req.expiresAt };
+    return { requestId: req.id, state: req.state, ...this.timing(req) };
   }
 
   private shared(approval: Request) {
@@ -365,7 +403,7 @@ export class VaultRequests {
         },
       },
       {
-        name: "vault_request_status", description: "Check this session's request. An approved share returns an itemId once. A one-time handle allows one follow-up request for a supported operation.",
+        name: "vault_request_status", description: "Check this session's request. While pending, waitingFor says whether the user must unlock Vault, review the request or finish private input, and expiresInSeconds how long is left. locksInSeconds appears when Vault locks sooner, which withdraws the request. Do other work meanwhile and check now and then before it expires. approved must run before it expires. denied means the user refused, so do not repeat it unasked. expired and locked mean it was withdrawn. Ask the user before sending it again. An approved share returns an itemId once. A one-time handle allows one follow-up request for a supported operation.",
         inputSchema: schema({ requestId: str }, ["requestId"]),
         run: args => this.status(args.requestId),
       },

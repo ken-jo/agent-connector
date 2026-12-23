@@ -9,7 +9,7 @@ export type DeviceCheck = (signal: AbortSignal, purpose?: "unlock" | "confirm", 
 // Windows PowerShell 5.1 projects WinRT types. Desktop callers must supply
 // their own HWND. The two IIDs are from UserConsentVerifierInterop.h and
 // windows.security.credentials.ui.h (IAsyncOperation<UserConsentVerificationResult>).
-const windows = String.raw`
+export const windowsScript = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type -AssemblyName System.Windows.Forms
@@ -108,7 +108,7 @@ export async function checkDevice(signal: AbortSignal, probe = false, alias?: st
   }
   const args = isMac ? [probe ? "--probe" : confirm ? "--show-code" : "--verify"]
     : ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command",
-      "$probe = $" + probe + "\n$showCode = $" + confirm + "\n" + windows];
+      "$probe = $" + probe + "\n$showCode = $" + confirm + "\n" + windowsScript];
   const env: NodeJS.ProcessEnv = {};
   for (const name of isMac ? ["HOME", "TMPDIR", "USER", "LANG"] :
     ["SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramFiles"]) {

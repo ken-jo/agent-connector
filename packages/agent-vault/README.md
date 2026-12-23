@@ -131,6 +131,8 @@ Saving never grants visibility. To request a specific entry, call `vault_request
 - **Allow for this session** makes only that alias discoverable until the session ends, Vault locks or you revoke it in **Manage**. A session is a running MCP server process and may span multiple chats.
 - **Deny request** returns a denied status. Closing the dialog leaves the request pending until it expires.
 
+While a request waits, `vault_request_status` returns `waitingFor` (`unlock`, `review` or `private-input`), `expiresAt` and `expiresInSeconds`, so the agent can decide whether to wait or do other work. The local window counts down to the same time. `locksInSeconds` appears when the automatic lock comes first, because locking withdraws requests. A finished request reports `denied`, `expired`, `locked` (locking Vault withdrew it), `failed`, `used`, `saved` or `shown`.
+
 The nine tools cannot retrieve a key, read a verification code or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
 
 Items without an API address cannot authorize network requests. Brave Search has a built-in action with a fixed address. Vault sends a search and its credential to the fixed Brave Search endpoint after approval. The host receives result titles and links. Approvals expire five minutes after request creation. Failed attempts also consume approval. Do not include secrets in aliases, tags or queries.
@@ -143,7 +145,7 @@ When `agent-vault doctor` reports `tlsVerification: false`, restore certificate 
 
 ## Local access and lifecycle
 
-On macOS and supported Windows 11 desktops, unlock each process locally. The default five-minute window does not extend with polling. Choose 1, 5, 15, 30 or 60 minutes. Use `agent-vault lock` to invalidate sessions sharing this data path on their next check. The operating system chooses available verification methods. Linux requires Secret Service and secret-tool and has no additional Vault device lock in this version.
+On macOS and supported Windows 11 desktops, unlock each process locally. The default five-minute window does not extend with polling. Choose 1, 5, 15, 30 or 60 minutes. If an agent request is waiting, the locked screen shows how long it has left, without its content or alias. That is separate from the automatic lock. Use `agent-vault lock` to invalidate sessions sharing this data path on their next check. The operating system chooses available verification methods. Linux requires Secret Service and secret-tool and has no additional Vault device lock in this version.
 
 This is an application lock. The trusted boundary includes the OS account, local programs with access to its keystore, and any extension used for input. Older family versions do not enforce the lock. Update every host before relying on it. A headless host needs a trusted local UI for approval.
 

@@ -185,6 +185,7 @@ function deadline(req) {
   return label;
 }
 function tick() {
+  if (!$("locked").hidden) tickWaiting();
   if (firstDisplay && Date.now() >= firstDisplay.until) forgetUnlock();
   if (display) tickDisplay();
   if (state?.protection?.expiresAt) {
@@ -345,9 +346,26 @@ function clearWorkspace() {
   for (const control of visibilityButtons.values()) control.lastChild.textContent = "";
 }
 
+// Separate from the automatic lock: an agent's request ends at its own time,
+// whether or not Vault is unlocked.
+let waiting;
+function tickWaiting() {
+  const line = $("lock-request");
+  line.hidden = !waiting;
+  if (!waiting) return;
+  const { count, expiresAt } = waiting;
+  const seconds = Math.ceil((expiresAt - Date.now()) / 1000);
+  const time = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  line.textContent = seconds <= 0 ? "The agent request expired. Ask the agent to send it again."
+    : count === 1 ? "An agent request is waiting. Expires in " + time
+    : count + " agent requests are waiting. First expires in " + time;
+}
 function showLock(data) {
   const first = $("locked").hidden;
-  if (first) clearWorkspace();
+  if (first) { clearWorkspace(); waiting = undefined; }
+  // Keep an expired notice on screen. A request that ended early just goes away.
+  if (data.waiting || !waiting || waiting.expiresAt > Date.now()) waiting = data.waiting;
+  tickWaiting();
   $("unavailable").hidden = true;
   document.title = "Locked · Agent Vault";
   const method = data.protection.method === "macos" ? "Touch ID or your Mac login" : "Windows Hello";
