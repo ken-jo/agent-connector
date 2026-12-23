@@ -129,7 +129,7 @@ Saving never grants visibility. To request a specific entry, call `vault_request
 
 - **Allow once** returns the alias, service, any API address and a temporary `itemId` on the first approved `vault_request_status` check. The alias stays out of `vault_search`. For a supported service, this handle permits one follow-up request within the original five-minute window. A separate review is still required to run an action or show a code.
 - **Allow for this session**, behind the arrow beside **Allow once**, makes only that alias discoverable until the session ends, Vault locks or you revoke it in **Manage**. A session is a running MCP server process and may span multiple chats.
-- **Deny request** returns a denied status. **Not now** or closing the dialog leaves the request pending until it expires.
+- **Deny request** returns a denied status. Closing the dialog with **×** or Escape leaves the request pending until it expires.
 
 While a request waits, `vault_request_status` returns `waitingFor` (`unlock`, `review` or `private-input`), `expiresAt` and `expiresInSeconds`, so the agent can decide whether to wait or do other work. The local window counts down to the same time. `locksInSeconds` appears when the automatic lock comes first, because locking withdraws requests. A finished request reports `denied`, `expired`, `locked` (locking Vault withdrew it), `failed`, `used`, `saved` or `shown`.
 

@@ -604,9 +604,11 @@ async function change(op, body, message) {
 //   (`more`) stays folded behind the arrow joined to it. Left (`aside`): the way to refuse or
 //   remove, such as Deny request or Delete credential.
 // - Buttons in the body only open another view or act on one row.
-// - A request stays pending when its dialog is closed, so that button reads
-//   "Not now" there. It takes the focus: Enter alone must never approve.
-function openDialog(title, label, action, content, { danger = false, requestId, aside, more, cancel = requestId ? "Not now" : "Cancel" } = {}) {
+// - A request is allowed or denied. It expires by itself, so its dialog has
+//   no third button. The × beside the title or Escape closes the dialog
+//   and leaves the request pending. The title takes the focus there: Enter alone must
+//   never approve, and must not deny either.
+function openDialog(title, label, action, content, { danger = false, requestId, aside, more, cancel = "Cancel" } = {}) {
   $("notice").hidden = true;
   pendingId = requestId;
   dialogAction = action;
@@ -614,6 +616,8 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   $("form-error").hidden = true;
   fields.replaceChildren(...content);
   $("cancel").textContent = cancel;
+  $("cancel").hidden = !!requestId;
+  $("close").hidden = !requestId;
   submit.textContent = label;
   submit.disabled = false;
   submit.hidden = !action;
@@ -627,7 +631,7 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   if (!dialog.open) dialog.showModal();
   // Enter in a checkbox submits the form. This dialog can open while the user
   // is typing elsewhere, so an option must never take the initial focus.
-  const focus = fields.querySelector("input:not(:disabled, [type=checkbox], [type=radio])") || $("cancel");
+  const focus = fields.querySelector("input:not(:disabled, [type=checkbox], [type=radio])") || (requestId ? $("title") : $("cancel"));
   focus.focus({ preventScroll: true });
   fields.scrollTop = 0;
 }
@@ -1262,7 +1266,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && display) { hideDisplay(); dialog.close(); }
   if (!document.hidden) { tick(); void refresh(); }
 });
-$("cancel").onclick = () => dialog.close();
+$("cancel").onclick = $("close").onclick = () => dialog.close();
 $("add-account").onclick = () => accountDialog();
 $("add").onclick = () => keyDialog();
 $("clear").onclick = () => openDialog("Clear activity?", "Confirm clear", () =>

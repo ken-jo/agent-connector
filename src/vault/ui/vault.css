@@ -46,7 +46,8 @@ dialog { padding: 0; width: min(560px,93vw); max-height: 92dvh; color: inherit; 
 dialog[open],#editor { display: flex; flex-direction: column }
 #editor { flex: 1; min-height: 0; padding: 0 }
 #modal header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 22px 26px 12px }
-#modal h2 { min-width: 0; overflow-wrap: anywhere }
+#modal h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; outline: none }
+#close { width: 34px; min-height: 34px; padding: 0; margin-right: -6px; border-color: transparent; background: none; color: var(--muted) }
 dialog::backdrop { background: #070511ad; backdrop-filter: blur(5px) }
 form { padding: 26px }
 #fields { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px 26px 22px; display: grid; align-content: start; gap: 16px; grid-template-columns: minmax(0,1fr) }
