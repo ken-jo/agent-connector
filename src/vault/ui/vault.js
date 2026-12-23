@@ -189,6 +189,11 @@ function hint() {
   editor.classList.toggle("more", fields.scrollTop + fields.clientHeight < fields.scrollHeight - 2);
 }
 fields.onscroll = hint;
+/** Nothing in the dialog can confirm any more. */
+function block() {
+  submit.disabled = true;
+  for (const control of $("extra").children) control.disabled = true;
+}
 function tick() {
   hint();
   if (!$("locked").hidden) tickWaiting();
@@ -209,7 +214,7 @@ function tick() {
     const seconds = Math.max(0, Math.ceil((Number(label.dataset.until) - Date.now()) / 1000));
     label.textContent = seconds ? "Expires in " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "Expired";
     label.classList.toggle("warn", seconds < 60);
-    if (!seconds && dialog.contains(label)) submit.disabled = true;
+    if (!seconds && dialog.contains(label)) block();
   }
 }
 function renderRequests() {
@@ -329,6 +334,44 @@ function render() {
   tick();
 }
 
+// The arrow joined to the confirming button. It opens one wider choice above
+// the footer. Opening never moves the focus onto that choice, so reaching it
+// takes a second deliberate step.
+function split({ label, action }) {
+  const toggle = button("", () => fold(choice.hidden), "primary");
+  toggle.id = "more";
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>';
+  toggle.setAttribute("aria-label", "More ways to allow");
+  toggle.setAttribute("aria-controls", "more-choice");
+  const choice = button(label, action);
+  choice.id = "more-choice";
+  const fold = open => {
+    choice.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  fold(false);
+  toggle.onkeydown = event => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    fold(true);
+    choice.focus();
+  };
+  choice.onkeydown = event => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); toggle.focus(); }
+  };
+  $("extra").onfocusout = event => { if (!$("extra").contains(event.relatedTarget)) fold(false); };
+  return [toggle, choice];
+}
+/** Closes the open choice and reports whether there was one. */
+function foldMore() {
+  const choice = $("more-choice");
+  if (!choice || choice.hidden) return false;
+  const inside = $("extra").contains(document.activeElement);
+  choice.hidden = true;
+  $("more").setAttribute("aria-expanded", "false");
+  if (inside) $("more").focus();
+  return true;
+}
 function clearDialog() {
   for (const id of ["fields", "expiry", "aside", "extra"]) $(id).replaceChildren();
 }
@@ -496,7 +539,7 @@ async function refresh() {
     if (dialog.open && pendingId) {
       const req = data.requests.find(r => r.id === pendingId);
       if (req && (!req.available || !data.status.available)) {
-        submit.disabled = true;
+        block();
         $("form-error").hidden = false;
         $("form-error").textContent = "Storage or access changed. Close and review this request again.";
       }
@@ -558,12 +601,12 @@ async function change(op, body, message) {
 //   title and the footer do not, so every way out of the dialog stays in view.
 // - The footer ends the dialog. Right: the way to leave without deciding, then
 //   the one confirming action, last. A wider form of the same approval
-//   (`extra`) sits just before it. Left (`aside`): the way to refuse or
+//   (`more`) stays folded behind the arrow joined to it. Left (`aside`): the way to refuse or
 //   remove, such as Deny request or Delete credential.
 // - Buttons in the body only open another view or act on one row.
 // - A request stays pending when its dialog is closed, so that button reads
 //   "Not now" there. It takes the focus: Enter alone must never approve.
-function openDialog(title, label, action, content, { danger = false, requestId, aside, extra, cancel = requestId ? "Not now" : "Cancel" } = {}) {
+function openDialog(title, label, action, content, { danger = false, requestId, aside, more, cancel = requestId ? "Not now" : "Cancel" } = {}) {
   $("notice").hidden = true;
   pendingId = requestId;
   dialogAction = action;
@@ -577,7 +620,7 @@ function openDialog(title, label, action, content, { danger = false, requestId, 
   const req = requestId && state.requests.find(r => r.id === requestId);
   $("expiry").replaceChildren(...(req ? [deadline(req)] : []));
   $("aside").replaceChildren(...(aside ? [aside] : []));
-  $("extra").replaceChildren(...(extra ? [extra] : []));
+  $("extra").replaceChildren(...(more ? split(more) : []));
   tick();
   if (!state) return;
   submit.className = danger ? "danger" : "primary";
@@ -1090,14 +1133,13 @@ function reviewShare(req) {
     ...(api ? { "API address": api.url } : {}), Session: req.caller })];
   if (active) {
     content.push(node("p", "Only the alias, service, any API address and a reference are shared. Secrets and connection details stay private."),
-      pairs({ "Allow once": "One supported follow-up request before expiry. The alias stays private.",
-        "Allow for this session": "This session can find the alias until Vault locks, you revoke access or the session ends." }),
-      node("small", "Actions and verification codes still require your review."));
+      node("p", "Allow once permits one supported follow-up request before expiry. Actions and verification codes still require your review."),
+      node("small", "To let this session find the alias until Vault locks, you revoke access or the session ends, open the arrow beside Allow once."));
   } else {
     content.push(node("p", "No eligible match. Check the alias, expiry or existing sharing permissions.", "warning"));
   }
   openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id,
-    aside: denyButton(req), extra: active && button("Allow for this session", () => allow("session")) });
+    aside: denyButton(req), more: active && { label: "Allow for this session", action: () => allow("session") } });
 }
 async function reviewRemote(req) {
   const title = tasks[req.task.action];
@@ -1196,7 +1238,10 @@ editor.onsubmit = event => {
   event.preventDefault();
   if (!busy && !submit.disabled) dialogAction?.();
 };
-dialog.oncancel = event => { if (busy) event.preventDefault(); };
+// Escape closes an open choice first, then the dialog.
+dialog.onkeydown = event => { if (event.key === "Escape" && foldMore()) event.preventDefault(); };
+dialog.oncancel = event => { if (busy || foldMore()) event.preventDefault(); };
+dialog.onclick = event => { if (!$("extra").contains(event.target)) foldMore(); };
 dialog.onclose = () => {
   if (dialog.open) return;
   hideDisplay();

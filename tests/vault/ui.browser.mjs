@@ -384,16 +384,32 @@ test("a share request opens a private decision for one alias, with no implicit p
     assert.match(await modal.textContent(), /Research key/);
     assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
     // Every way to end the dialog sits in its footer, in view without scrolling.
-    assert.deepEqual(await modal.locator(".buttons button:visible").allTextContents(), ["Deny request", "Not now", "Allow for this session", "Allow once"]);
+    // Sharing for the session stays folded behind the arrow.
+    const shown = () => modal.locator(".buttons button:visible").evaluateAll(all => all.map(b => b.textContent || b.getAttribute("aria-label")));
+    assert.deepEqual(await shown(), ["Deny request", "Not now", "Allow once", "More ways to allow"]);
     assert.equal(await modal.locator("#fields button").count(), 0);
     assert.equal(await page.evaluate(() => document.activeElement.id), "cancel");
     for (const control of await modal.locator(".buttons button:visible").all()) await assert.doesNotReject(control.click({ trial: true, timeout: 1000 }));
-    // Enter alone leaves without deciding.
     if (duration === "session") {
+      const more = modal.getByRole("button", { name: "More ways to allow" });
+      const choice = modal.getByRole("button", { name: label, exact: true });
+      // Opening by keyboard keeps the focus on the arrow, so Enter only folds it again.
+      await more.focus();
       await page.keyboard.press("Enter");
-      await modal.waitFor({ state: "hidden" });
+      assert.equal(await more.getAttribute("aria-expanded"), "true");
+      await assert.doesNotReject(choice.click({ trial: true, timeout: 1000 }));
+      const [menu, frame] = await Promise.all([choice.boundingBox(), modal.boundingBox()]);
+      assert(menu.x >= frame.x && menu.y >= frame.y && menu.x + menu.width <= frame.x + frame.width);
+      await page.keyboard.press("Enter");
+      assert.equal(await choice.isVisible(), false);
+      // Escape folds the choice and leaves the dialog open.
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      assert.equal(await choice.isVisible(), false);
+      assert.equal(await modal.isVisible(), true);
       assert.equal(body, undefined);
-      await page.getByRole("button", { name: "Review", exact: true }).click();
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "more-choice");
     }
     await modal.getByRole("button", { name: label, exact: true }).click();
     await modal.waitFor({ state: "hidden" });
