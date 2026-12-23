@@ -61,7 +61,7 @@ Use **Credentials → Add credential** or ask your agent to open a form. For exa
 
 | Kind | Optional suggestions |
 | --- | --- |
-| `api-key`, `pat`, `token` | Common labels only |
+| `api-key`, `pat`, `token` | `api` with the address and sending method described under [Use an API key with any service](#use-an-api-key-with-any-service) |
 | `ssh-login`, `ssh-key` | Host, port, username |
 | `account` | HTTP(S) sign-in URL without embedded credentials, query or fragment, and username |
 | `database` | Engine, host, port, database name and username |
@@ -71,6 +71,29 @@ All types accept `tags`, `scopes` and `expiresOn` (YYYY-MM-DD). Only suggest inf
 With `prefill`, Vault opens a local browser form. Review or correct the suggestions, then enter the secret there. For an SSH key, choose a file or paste a multiline OpenSSH or PEM key and optionally add its passphrase. **Save privately** leaves sharing off. **Manage → View connection** shows the stored connection fields in the unlocked window. Replacing a credential requires entering its secret again.
 
 Login profiles use the `generic` provider. Web accounts and unsupported database engines are storage only. Connection details and secret values live in the OS keystore. The local index stores labels, type and lifecycle metadata. Upgrade clients sharing this data directory before saving the first login profile. Older releases cannot read the new types.
+
+## Use an API key with any service
+
+An API key, personal access token or access token works with any HTTPS service that accepts it in a header, a query parameter or Basic authentication. You decide where each key may go.
+
+1. When adding the key, or later in **Manage → Edit details**, enter the **API address** from the service's documentation, such as `https://api.github.com`. A path such as `https://api.example.com/v1` limits the key to that path. Leave it empty to only store the key.
+2. Choose how the service expects the key.
+
+| Send key as | Example | Extra field |
+| --- | --- | --- |
+| Authorization: Bearer | GitHub, OpenAI and most services | None |
+| Custom header | `X-Api-Key: key`, `Authorization: Token key` | Header name and optional text before the key |
+| Query parameter | `?api_key=key` | Parameter name |
+| Basic authentication | Username with an API token, or the key as the username | Optional username |
+
+3. After the alias is shared, the agent sees the API address and calls `vault_request_api`, for example with `{"itemId":"…","method":"GET","url":"https://api.github.com/user/repos?per_page=5"}`. It can add `headers` and a text `body` of up to 16 KB.
+4. Review the exact method, URL, headers and body in **Approvals** and choose **Allow once**. The agent then calls `vault_run_action` with the `requestId`. It receives the status and up to 64 KB of reply text.
+
+Vault adds the key itself and only sends it to the approved HTTPS origin and path. It never follows redirects. Requests cannot replace the authentication, host or cookies. If a reply repeats the key, Vault removes it, including common encodings. A service could still transform a key in ways Vault cannot recognize, so only approve addresses you trust. Changing the address or sending method cancels approvals that are waiting.
+
+An agent can suggest an address with `prefill.api` in `vault_request_save`, for example `{"kind":"pat","api":{"url":"https://api.github.com","auth":"bearer"}}`. Check it against the official documentation before you save. Terminal entry stores the key without an address. Add one in **Edit details**.
+
+Request signing (such as AWS Signature V4), OAuth token exchange, client certificates, keys inside the URL path, plain HTTP, file uploads and streaming connections are not supported. Each request has 45 seconds to finish.
 
 ## Approve an SSH or database check
 
@@ -104,15 +127,19 @@ The default is six digits every 30 seconds. Supported TOTP URIs can specify six 
 
 Saving never grants visibility. To request a specific entry, call `vault_request_share` with `{"alias":"work-search"}`. The host cannot choose the duration. The initial result is the same for an unknown or private alias. Unlock locally if needed, then check the alias and session.
 
-- **Allow once** returns the alias, service and a temporary `itemId` on the first approved `vault_request_status` check. The alias stays out of `vault_search`. For a supported service, this handle permits one follow-up request within the original five-minute window. A separate review is still required to run an action or show a code.
+- **Allow once** returns the alias, service, any API address and a temporary `itemId` on the first approved `vault_request_status` check. The alias stays out of `vault_search`. For a supported service, this handle permits one follow-up request within the original five-minute window. A separate review is still required to run an action or show a code.
 - **Allow for this session** makes only that alias discoverable until the session ends, Vault locks or you revoke it in **Manage**. A session is a running MCP server process and may span multiple chats.
 - **Deny request** returns a denied status. Closing the dialog leaves the request pending until it expires.
 
-The eight tools cannot retrieve a key, read a verification code or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
+The nine tools cannot retrieve a key, read a verification code or unlock the device. The optional `agent-vault tui` handles private input in a dedicated terminal. Only use trusted host extensions for in-host entry.
 
-Storage-only items cannot authorize network requests. Brave Search is the example integration. Vault sends a search and its credential to the fixed Brave Search endpoint after approval. The host receives result titles and links. Approvals expire five minutes after request creation. Failed attempts also consume approval. Do not include secrets in aliases, tags or queries.
+Items without an API address cannot authorize network requests. Brave Search has a built-in action with a fixed address. Vault sends a search and its credential to the fixed Brave Search endpoint after approval. The host receives result titles and links. Approvals expire five minutes after request creation. Failed attempts also consume approval. Do not include secrets in aliases, tags or queries.
 
-When `agent-vault doctor` reports `tlsVerification: false`, restore certificate verification in the host environment and restart its MCP server. Vault declines Brave Search requests while Node's TLS certificate checks are disabled. Local storage remains available.
+When `agent-vault doctor` reports `tlsVerification: false`, restore certificate verification in the host environment and restart its MCP server. Vault declines API and Brave Search requests while Node's TLS certificate checks are disabled. Local storage remains available.
+
+## Review what was done
+
+**Activity** records each decision and result with the work it covered, such as `GET api.github.com/user/repos?… · HTTP 200`, `Database · Count rows in invoices` or `Web search · api.search.brave.com · 5 results`. It leaves out keys, query values, search words, headers, request bodies, replies, saved servers and usernames. Long URL segments that look like tokens are shortened to `…`. Events saved by older versions have no description. Vault keeps the latest 500 events on this computer.
 
 ## Local access and lifecycle
 

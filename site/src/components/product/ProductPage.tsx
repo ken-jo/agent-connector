@@ -167,7 +167,7 @@ function Vault() {
       <Steps items={[
         { title: "Store privately", body: "Enter the key in a local masked field or a private terminal. Vault stores it in macOS Keychain, Linux Secret Service or Windows Credential Manager.", to: "/docs/user/vault#vault-terminal", link: "Terminal input" },
         { title: "Review each alias", body: "When an agent requests an alias, allow it once, allow it for this session or deny it. Locking Vault ends session sharing.", to: "/users/mcp?server=vault", link: "Connect Vault" },
-        { title: "Review each search", body: "Brave Search requires a separate decision in your local browser for each query. Approval expires five minutes after the request. Review past decisions in Activity.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
+        { title: "Review each request", body: "Use an API key with any HTTPS service you approve. Check the exact request in your local browser each time. Approval expires after five minutes. Activity shows what was done.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
       ]} />
       <LaunchApp command="vault" />
     </div>
@@ -196,7 +196,7 @@ function Mcp() {
         <div className="ac-example" aria-live="polite">
           <strong>{vault ? "Private key requests" : "Read-only workspace summaries"}</strong>
           <p>{vault
-            ? "Your agent can request a save, find shared aliases and request a Brave search. Use the local browser window opened by this session to share aliases and approve searches."
+            ? "Your agent can request a save, find shared aliases and request an API call or a search. Use the local browser window opened by this session to share aliases and approve each action."
             : "Your agent can inspect tool names, configuration issues and usage totals. Manager has no access to Vault entries."}</p>
         </div>
         <h2>1. Build once</h2>

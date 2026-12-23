@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { apiSchema, parseApi } from "./api.js";
 import { validDetails, type KeyDetails } from "./details.js";
 import { VaultError } from "./protection.js";
 import { fingerprintValid } from "./remote.js";
@@ -13,6 +14,7 @@ export const prefillSchema = {
     host: text(253), port: { type: "integer", minimum: 1, maximum: 65535 }, username: text(128),
     url: { ...text(512), description: "HTTP(S) URL without credentials, query or fragment." },
     engine: { type: "string", enum: engines }, database: text(128),
+    api: apiSchema,
     expiresOn: { type: "string", format: "date" },
     tags: { type: "array", items: text(48), maxItems: 12 },
     scopes: { type: "array", items: text(48), maxItems: 12 },
@@ -58,9 +60,13 @@ function connection(kind: string, data: unknown, partial: boolean) {
 
 export function validatePrefill(data: unknown, provider: string) {
   if (!record(data)) invalid();
-  const { kind, expiresOn, tags = [], scopes = [], ...suggestions } = data;
+  const { kind, expiresOn, tags = [], scopes = [], api, ...suggestions } = data;
   if (typeof kind !== "string" || !validDetails({ kind, tags, scopes, expiresOn })) invalid();
   if (isLogin(kind) && provider !== "generic") invalid();
+  if (api !== undefined) {
+    if (isLogin(kind) || provider !== "generic") invalid();
+    parseApi(api);
+  }
   connection(kind, suggestions, true);
   return structuredClone(data);
 }

@@ -32,6 +32,17 @@ export function parseTask(args: Fields): RemoteTask {
   return invalid();
 }
 
+/** For the local activity log. The saved server and account are left out. */
+export function describeTask(task: RemoteTask) {
+  switch (task.action) {
+    case "ssh-disk": return "SSH · Check root disk usage";
+    case "ssh-service": return "SSH · Check service " + task.service;
+    case "db-check": return "Database · Check connection";
+    case "db-count": return "Database · Count rows in " + task.table;
+    case "db-nulls": return "Database · Count missing values in " + task.table + "." + task.column;
+  }
+}
+
 export function matchesKind(task: RemoteTask, kind?: string) {
   return task.action.startsWith("ssh-") ? kind === "ssh-key" || kind === "ssh-login" : kind === "database";
 }

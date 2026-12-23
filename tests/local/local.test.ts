@@ -234,7 +234,7 @@ it("offers only public service choices in host forms, then opens private input s
   expect(launch).toHaveBeenCalledOnce();
   expect(session.pending()[0]?.provider).toBe("brave-search");
   expect(elicit.mock.calls[0]?.[0]).toMatchObject({ requestedSchema: {
-    properties: { choice: { enum: ["Storage only", "Brave Search"] } },
+    properties: { choice: { enum: ["Any service", "Brave Search"] } },
   } });
   session.close();
 });
@@ -505,7 +505,8 @@ it("binds a reviewed database operation to its stored target without disclosing 
   expect(b.status).toBe("rejected");
   expect(execute).toHaveBeenCalledOnce();
   expect(execute.mock.calls[0]?.[2].task).toEqual({ action: args.action, column: args.column, table: args.table });
-  expect(JSON.stringify(store.activity())).not.toContain("invoices");
+  expect(store.activity()[0]).toMatchObject({ action: "success", detail: "Database · Count missing values in invoices.due" });
+  for (const text of ["db.example.test", "reader", "reports"]) expect(JSON.stringify(store.activity())).not.toContain(text);
 });
 
 it("requires a local SSH host pin and rejects substitutions, stale approvals and cancelled actions", async () => {

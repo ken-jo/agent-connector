@@ -2,8 +2,9 @@
 import { initialPolicy, validInterval, VaultError, VaultProtection, type Policy } from "./protection.js";
 import type { DeviceCheck } from "./device-auth.js";
 export { VaultError } from "./protection.js";
-import { expired, validDetails, type KeyDetails } from "./details.js";
-import { isProvider, operationFor, type ProviderId } from "./providers.js";
+import { expired, kindLabels, validDetails, type KeyDetails } from "./details.js";
+import { isProvider, operationFor, providerLabel, type ProviderId } from "./providers.js";
+import { apiHost, parseApi, validApi, type ApiAccess } from "./api.js";
 import { randomUUID } from "node:crypto";
 import { currentCode, normalizeSetup } from "./totp.js";
 import { encodeCredential, isLogin, maxParts, readCredential } from "./credentials.js";
@@ -24,6 +25,8 @@ export interface VaultItem {
   updatedAt: string;
   grants: string[];
   details?: KeyDetails;
+  /** The only address this key may be sent to. Set by the user, not an agent. */
+  api?: ApiAccess;
 }
 
 export interface VaultEvent {
@@ -31,6 +34,8 @@ export interface VaultEvent {
   action: string;
   id: string;
   caller: string;
+  /** What was done. Never holds a credential, query, request body or reply. */
+  detail?: string;
 }
 
 interface StoredItem extends Omit<VaultItem, "grants"> {
@@ -60,6 +65,9 @@ const MAX_EVENTS = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const REQUEST_EVENTS = new Set(["approved", "denied", "expired", "success", "failed"]);
 const EVENTS = new Set([...REQUEST_EVENTS, "created", "rotated", "deleted", "granted", "shared-once", "revoked", "updated", "code-shown"]);
+const MAX_DETAIL = 240;
+const validDetail = (value: unknown) => value === undefined
+  || (typeof value === "string" && value.length <= MAX_DETAIL && !/[\p{Cc}\p{Cf}]/u.test(value));
 const isId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 
 function isCaller(caller: string): boolean {
@@ -113,20 +121,23 @@ function revokeGrants(state: State, caller?: string) {
   return changed;
 }
 
-function publicItem({ id, alias, provider, updatedAt, grantedAt, details }: StoredItem, caller?: string): VaultItem {
+function publicItem({ id, alias, provider, updatedAt, grantedAt, details, api }: StoredItem, caller?: string): VaultItem {
   return {
     id, alias, provider,
     ...(!caller && details ? { details } : {}),
+    ...(api ? { api } : {}),
     updatedAt: caller ? grantedAt[caller] ?? updatedAt : updatedAt,
     grants: caller ? [caller] : Object.keys(grantedAt),
   };
 }
 
-function append(state: State, action: string, id: string, caller = "local"): void {
+function append(state: State, action: string, id: string, caller = "local", detail?: string): void {
   if (!EVENTS.has(action) || !(caller === "local" || isCaller(caller)) || !(isId(id) || id === "")) {
     throw new VaultError("invalid-event");
   }
-  state.events.unshift({ at: new Date().toISOString(), action, id, caller });
+  const text = detail?.replace(/[\p{Cc}\p{Cf}]/gu, "");
+  state.events.unshift({ at: new Date().toISOString(), action, id, caller,
+    ...(text ? { detail: text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text } : {}) });
   if (state.events.length > MAX_EVENTS) state.events.length = MAX_EVENTS;
 }
 
@@ -154,6 +165,7 @@ function readState(path: string): State {
       && (data.protection === undefined || (isId(data.protection.epoch) && validInterval(data.protection.minutes)))
       && data.items.every(row => isId(row.id) && isId(row.slot)
         && (row.details === undefined || validDetails(row.details))
+        && (row.api === undefined || (row.provider === "generic" && row.parts === undefined && validApi(row.api)))
         && (isLogin(row.details?.kind) ? row.provider === "generic" && validParts(row.parts) : row.parts === undefined)
         && validAlias(row.alias) && isProvider(row.provider) && isTimestamp(row.updatedAt)
         && row.grantedAt && typeof row.grantedAt === "object" && !Array.isArray(row.grantedAt)
@@ -161,7 +173,7 @@ function readState(path: string): State {
       && (data.retired === undefined || (isId(data.retired) && !data.items.some(row => row.slot === data.retired)))
       && (data.retiredParts === undefined || (!!data.retired && validParts(data.retiredParts)))
       && data.events.every(event => EVENTS.has(event.action) && (event.caller === "local" || isCaller(event.caller))
-        && (isId(event.id) || event.id === "") && isTimestamp(event.at));
+        && (isId(event.id) || event.id === "") && isTimestamp(event.at) && validDetail(event.detail));
     if (valid) return data;
   } catch { /* Corruption or read errors must not expose the file contents. */ }
   throw new VaultError("invalid-storage");
@@ -332,24 +344,35 @@ export class VaultStore {
       .map(item => publicItem(item, caller));
   }
 
-  create(alias: string, provider: VaultItem["provider"], value: unknown, details?: unknown): VaultItem {
+  create(alias: string, provider: VaultItem["provider"], value: unknown, details?: unknown, api?: unknown): VaultItem {
     if (!validAlias(alias) || !isProvider(provider)) throw new VaultError("invalid-item");
     if (typeof value === "string") validateValue(value, alias);
-    return this.save({ id: randomUUID(), alias: alias.trim().normalize("NFC"), provider }, value, details);
+    return this.save({ id: randomUUID(), alias: alias.trim().normalize("NFC"), provider,
+      ...(api === undefined || api === null ? {} : { api: parseApi(api) }) }, value, details);
   }
 
-  updateDetails(id: string, details: unknown, revision: unknown): void {
+  /** Omitting api keeps the approved address. Null removes it. */
+  updateDetails(id: string, details: unknown, revision: unknown, api?: unknown): void {
     if (!validDetails(details)) throw new VaultError("invalid-details");
+    const next = api === undefined || api === null ? undefined : parseApi(api);
     this.update(state => {
       const item = itemOf(state, id);
       if (item.provider === "totp" || ((isLogin(details.kind) || item.parts) && item.details?.kind !== details.kind)) {
         throw new VaultError("invalid-details");
       }
       if (item.updatedAt !== revision) throw new VaultError("access-changed");
+      const before = JSON.stringify(item.api);
+      if (next) {
+        if (item.provider !== "generic" || item.parts) throw new VaultError("invalid-api");
+        const secret = this.readValue(item, state);
+        for (const label of Object.values(next)) validateValue(secret, label);
+        item.api = next;
+      } else if (api === null) delete item.api;
       item.details = details;
       item.updatedAt = nextRevision(item.updatedAt);
       for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
-      append(state, "updated", id);
+      append(state, "updated", id, undefined, JSON.stringify(item.api) === before ? undefined
+        : item.api ? "API address · " + apiHost(item.api) : "API address removed");
     });
   }
 
@@ -369,7 +392,7 @@ export class VaultStore {
   }
 
   /** Stage a fresh account so failed saves leave an existing key intact. */
-  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider">, value: unknown, details?: unknown, revision?: unknown): VaultItem {
+  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider" | "api">, value: unknown, details?: unknown, revision?: unknown): VaultItem {
     return this.exclusive(state => {
       const item: StoredItem = typeof target === "string"
         ? itemOf(state, target)
@@ -382,6 +405,7 @@ export class VaultStore {
       }
       let chunks: string[];
       const structured = item.details && isLogin(item.details.kind);
+      if (item.api && (structured || item.provider !== "generic")) throw new VaultError("invalid-api");
       if (structured && item.details) {
         if (item.provider !== "generic") throw new VaultError("invalid-credential");
         chunks = encodeCredential(item.details, value, item.alias);
@@ -391,6 +415,7 @@ export class VaultStore {
         const secret = item.provider === "totp" ? normalizeSetup(value, item.alias) : value;
         validateValue(secret, item.alias);
         if (item.details) for (const label of [...item.details.tags, ...item.details.scopes]) validateValue(secret, label);
+        if (item.api) for (const label of Object.values(item.api)) validateValue(secret, label);
         chunks = [secret];
       }
       if (!item.slot && state.items.some(row => normalize(row.alias) === normalize(item.alias))) {
@@ -414,7 +439,9 @@ export class VaultStore {
         if (structured) item.parts = chunks.length;
         item.updatedAt = nextRevision(item.updatedAt);
         for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
-        append(state, previous ? "rotated" : "created", item.id);
+        append(state, previous ? "rotated" : "created", item.id, undefined,
+          [item.provider === "generic" ? kindLabels[item.details?.kind ?? "api-key"] : providerLabel(item.provider),
+            ...(item.api ? [apiHost(item.api)] : [])].join(" · "));
         if (previous) { state.retired = previous; state.retiredParts = previousParts; }
         writePrivateJson(this.path, state);
       } catch (err) {
@@ -488,18 +515,18 @@ export class VaultStore {
   }
 
   activity(): VaultEvent[] {
-    return this.state().events.map(({ at, action, id, caller }) => ({ at, action, id, caller }));
+    return this.state().events.map(({ at, action, id, caller, detail }) => ({ at, action, id, caller, ...(detail ? { detail } : {}) }));
   }
 
   clearActivity(): void {
     this.update(state => { state.events = []; });
   }
 
-  record(action: string, id: string, caller: string): void {
+  record(action: string, id: string, caller: string, detail?: string): void {
     if (!isCaller(caller) || !REQUEST_EVENTS.has(action)) {
       throw new VaultError("invalid-event");
     }
-    this.update(state => append(state, action, id, caller));
+    this.update(state => append(state, action, id, caller, detail));
   }
 
   private readValue(item: StoredItem, state: State) {
@@ -592,19 +619,19 @@ export class VaultStore {
   }
 
   /** Internal to an approved provider action. Never return credentials over MCP. */
-  withSecret<T>(id: string, fn: (value: string) => T, approval?: {
+  withSecret<T>(id: string, fn: (value: string, api?: ApiAccess) => T, approval?: {
     caller: string; updatedAt: string; provider?: ProviderId; once?: boolean;
   }): T {
     return this.exclusive(state => {
       const item = itemOf(state, id);
       if (item.provider === "totp" || item.parts) throw new VaultError("not-available");
       if (expired(item.details)) throw new VaultError("key-expired");
-      if (approval && (!operationFor(item.provider) || !isCaller(approval.caller)
+      if (approval && (!(operationFor(item.provider) || item.api) || !isCaller(approval.caller)
         || (approval.provider !== undefined && approval.provider !== item.provider)
         || (approval.once ? item.updatedAt : item.grantedAt[approval.caller]) !== approval.updatedAt)) {
         throw new VaultError("access-changed");
       }
-      return fn(this.readValue(item, state));
+      return fn(this.readValue(item, state), item.api);
     });
   }
 }

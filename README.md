@@ -33,7 +33,7 @@ guide: [Publish an MCP server so users install it in every agent host](https://a
 [![headless runtime](https://img.shields.io/badge/headless%20runtime-verified%20matrix-22c55e)](https://agent-connector.ai/coverage)
 ![package formats](https://img.shields.io/badge/package-9%20plugin%20formats%20%2B%202%20MCP%20artifacts-2563eb)
 [![agent plugins](https://img.shields.io/badge/Agent%20Plugins-1.0.0-2563eb)](https://agent-plugins.org)
-![tests](https://img.shields.io/badge/tests-197%20files-22c55e)
+![tests](https://img.shields.io/badge/tests-198%20files-22c55e)
 
 **By the numbers.** Every figure is derived from the adapter registry or measured
 by a test on each run, and a drift test fails if the README and the source disagree.
@@ -48,7 +48,7 @@ by a test on each run, and a drift test fails if the README and the source disag
 | OAuth provider presets | **5** — google, microsoft, github, bing-webmaster, posthog (+ generic) |
 | Hosts verified against the real host binary | **31 of 48** (22 of them end-to-end through a model tool call); the other **17** by the registry install harness in an isolated HOME |
 | Measured footprint | one 135-line `defineConnector()` → **71 host-native files** in 6 file extensions across 46 of 48 hosts at user scope (66 at project scope) — `npm run measure:footprint` |
-| Test suite | **197** test files |
+| Test suite | **198** test files |
 
 The skills total includes two manual imports. LM Studio Bionic and Claude Desktop
 receive [exported skills](#mcp-transport-and-scope) that users add in the app.
@@ -634,7 +634,7 @@ project prompts from `.github/prompts`. For VS Code, select `vscode-copilot`.
 | `vault add <public-alias>` | Save a key using a one-time hidden terminal prompt. |
 | `vault [--no-open]` | Manage local keys, alias visibility and activity in a private browser window. |
 | `manager-mcp [--project <dir>]` | Expose read-only inventory and aggregate usage tools over stdio. |
-| `vault-mcp` | Start an independent stdio server for local key entry requests and one-time Brave Search approvals. |
+| `vault-mcp` | Start an independent stdio server for local key entry requests and one-time approvals of API calls, searches and server checks. |
 | `detect` | List installed platforms, scopes, capabilities, hook paradigm. |
 | `install [<source>] [--scope …] [--targets …] [--method …] [--dry-run] [--force]` | Render + write MCP + hooks + content surfaces. `<source>` may be local, GitHub/git, `npm:<package>[@version]`, or `.tgz`/`.zip`/`archive:`. |
 | `uninstall [--targets …] [--purge] [--method …]` | Full inverse — removes everything we wrote; `--purge` also clears framework state. |

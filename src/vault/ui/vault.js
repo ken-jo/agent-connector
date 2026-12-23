@@ -17,7 +17,7 @@ const views = {
   approvals: ["Approvals", "Review requests to save credentials, share aliases or allow an action."],
   activity: ["Activity", "Review local key changes, sharing decisions and action results."],
 };
-const services = { totp: "Authenticator", generic: "Local credential", "brave-search": "Brave Search" };
+const services = { totp: "Authenticator", generic: "Any service", "brave-search": "Brave Search" };
 const tasks = { "ssh-disk": "Check root disk usage", "ssh-service": "Check service status",
   "db-check": "Check database connection", "db-count": "Count rows", "db-nulls": "Count missing values" };
 const backends = {
@@ -33,6 +33,7 @@ const errors = new Map(Object.entries({
   "build-failed": "The local Mac authentication app could not be built or verified. Run Vault doctor to check the setup.",
   "verification-unavailable": "Device verification did not finish. Check your sign-in settings and try again.",
   "vault-locked": "Unlock Vault and try again.",
+  "invalid-api": "Check the API address and how the key is sent. Use an HTTPS address without credentials, a query or a fragment.",
   "invalid-credential": "Check the connection fields and credential format. Use a bare host or a sign-in URL without embedded credentials, query or fragment.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
   "invalid-input": "Check the alias and service, then try again.",
@@ -40,7 +41,7 @@ const errors = new Map(Object.entries({
   "access-changed": "Access has changed. Start a new request.",
   "not-available": "This key or its grant has changed. Start a new request.",
   "invalid-item": "Enter a short, unique alias and choose a service.",
-  "invalid-value": "Use a nonempty, single-line key. Keep the key out of its alias.",
+  "invalid-value": "Use a nonempty, single-line key. Keep the key out of its alias, labels and API address.",
   "duplicate-alias": "This alias already exists. Choose a different name or replace the existing key.",
   "backend-unavailable": "Unlock the system key store, then refresh the vault.",
   "invalid-storage": "Local Vault metadata is unavailable. Check the storage location.",
@@ -125,7 +126,7 @@ function renderKeys() {
   const filtered = items.filter(item => {
     const kind = item.grants.length ? "shared" : "private";
     return (visibility === "all" || visibility === kind)
-      && [item.alias, item.provider, services[item.provider], kinds[item.details?.kind || "api-key"], item.details?.kind || "", ...item.details?.tags || [], ...item.details?.scopes || []].some(v => v.normalize("NFKC").toLowerCase().includes(term));
+      && [item.alias, item.provider, services[item.provider], kinds[item.details?.kind || "api-key"], item.details?.kind || "", item.api?.url || "", ...item.details?.tags || [], ...item.details?.scopes || []].some(v => v.normalize("NFKC").toLowerCase().includes(term));
   });
   filtered.sort((a, b) => {
     if (sort.value === "expiry") return (a.details?.expiresOn || "~").localeCompare(b.details?.expiresOn || "~");
@@ -153,6 +154,7 @@ function renderKeys() {
     const shared = state.caller && item.grants.includes(state.caller);
     const info = identity(item.alias, item.provider);
     const details = item.details;
+    if (item.api) info.lastChild.append(node("small", "Sends to " + item.api.url.slice(8)));
     if (details) {
       const labels = [kinds[details.kind], ...details.tags];
       info.lastChild.append(node("small", labels.join(" · ")));
@@ -205,7 +207,7 @@ function renderRequests() {
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (req.kind === "share" ? "Share alias" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : tasks[req.task?.action] || req.operation?.label || "Web search") + " · " + req.alias),
+      group("", node("h3", (req.kind === "share" ? "Share alias" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : tasks[req.task?.action] || (req.http && req.http.method + " request") || req.operation?.label || "Web search") + " · " + req.alias),
         node("small", (services[req.provider] || "Unavailable") + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
@@ -227,9 +229,9 @@ function renderActivity() {
     if (activityItem && activityItem.id !== entry.id) continue;
     const label = labels[entry.action] || entry.action;
     const alias = aliases.get(entry.id) || (entry.id ? "Removed credential" : "Request");
-    if (![label, alias, entry.caller].some(v => v.toLowerCase().includes(term))) continue;
+    if (![label, alias, entry.caller, entry.detail || ""].some(v => v.toLowerCase().includes(term))) continue;
     rows.push(group("item activity",
-      group("identity", node("h3", label), node("small", alias)),
+      group("identity", node("h3", label), node("small", alias), ...(entry.detail ? [node("small", entry.detail, "detail")] : [])),
       node("div", entry.caller, "who"), node("small", date(entry.at), "when")));
   }
   $("results").textContent = rows.length + " of " + state.activity.length + " events";
@@ -302,7 +304,7 @@ function render() {
   $("add").disabled = !state.status.available;
   $("storage").textContent = storage() + (state.status.available ? "" : " unavailable");
   search.parentElement.hidden = $("results").hidden;
-  search.placeholder = auth ? "Search accounts" : name === "activity" ? "Search events, aliases or sessions" : "Search aliases, tags or scopes";
+  search.placeholder = auth ? "Search accounts" : name === "activity" ? "Search events, aliases, addresses or sessions" : "Search aliases, tags or scopes";
   search.setAttribute("aria-label", search.placeholder);
   $("clear").hidden = name !== "activity" || !state.activity.length || !!activityItem || !!search.value;
   const activeButton = $("list").contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
@@ -450,7 +452,7 @@ async function refresh() {
       : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a credential.");
     $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
     if (changed) render();
-    if (firstLoad && tab() === "approvals" && data.requests.length === 1 && (data.requests[0].kind === "share" || data.requests[0].task)) {
+    if (firstLoad && tab() === "approvals" && data.requests.length === 1 && (data.requests[0].kind === "share" || data.requests[0].task || data.requests[0].http)) {
       review(data.requests[0]);
     } else if (returning) $("main").focus();
   } catch {
@@ -557,6 +559,45 @@ function keyDetails(data, expanded = false) {
   const values = field => [...new Set(field.value.split(",").map(v => v.trim()).filter(Boolean))];
   return { section, read: kind => ({ kind, expiresOn: expires.value || undefined, tags: values(tags), scopes: values(scopes) }) };
 }
+const authModes = { bearer: "Authorization: Bearer (most services)", header: "Custom header", query: "Query parameter", basic: "Basic authentication" };
+/** The user decides where a key may be sent. Leaving the address empty keeps it storage only. */
+function apiFields(data) {
+  const box = group("credential-fields api-access");
+  const url = entry("url", data?.url, 512);
+  url.placeholder = "https://api.example.com";
+  const auth = node("select");
+  for (const [id, text] of Object.entries(authModes)) auth.add(new Option(text, id));
+  auth.value = data?.auth || "bearer";
+  const name = entry("text", data?.name);
+  const prefix = entry("text", data?.prefix, 32);
+  prefix.placeholder = "Token";
+  const nameLabel = labeled("Header name", name);
+  const prefixLabel = labeled("Text before the key · optional", prefix);
+  const options = group("credential-fields", labeled("Send key as", auth), nameLabel, prefixLabel);
+  const update = () => {
+    const mode = auth.value;
+    options.hidden = !url.value.trim();
+    const text = { header: "Header name", query: "Parameter name", basic: "Username · optional" }[mode] || "";
+    nameLabel.firstChild.data = text;
+    name.setAttribute("aria-label", text);
+    name.placeholder = { header: "X-Api-Key", query: "api_key" }[mode] || "";
+    nameLabel.hidden = mode === "bearer";
+    prefixLabel.hidden = mode !== "header";
+    name.required = !options.hidden && (mode === "header" || mode === "query");
+  };
+  url.oninput = update;
+  auth.onchange = () => { name.value = prefix.value = ""; update(); };
+  update();
+  box.append(labeled("API address · optional", url,
+    "Agents can request calls under this HTTPS address only. You review each one. Leave empty to only store the key."), options);
+  return { box, clear() { url.value = ""; update(); }, read() {
+    if (!url.value.trim()) return null;
+    const mode = auth.value;
+    return { url: url.value.trim(), auth: mode,
+      ...(mode !== "bearer" && name.value.trim() ? { name: name.value.trim() } : {}),
+      ...(mode === "header" && prefix.value.trim() ? { prefix: prefix.value.trim() } : {}) };
+  } };
+}
 function editDetails(item) {
   const details = keyDetails(item.details, true);
   const kind = item.details?.kind || "api-key";
@@ -564,8 +605,10 @@ function editDetails(item) {
   for (const id of simpleKinds) select.add(new Option(kinds[id], id));
   select.value = kind;
   const controls = loginKind(kind) ? [] : [labeled("Credential type", select)];
+  const api = item.provider === "generic" && !loginKind(kind) ? apiFields(item.api) : null;
+  if (api) controls.push(api.box);
   openDialog("Edit details", "Save details", () =>
-    change("details", { id: item.id, revision: item.updatedAt, details: details.read(loginKind(kind) ? kind : select.value) }, "Details updated."),
+    change("details", { id: item.id, revision: item.updatedAt, details: details.read(loginKind(kind) ? kind : select.value), api: api?.read() }, "Details updated."),
     [pairs({ Alias: item.alias, Service: services[item.provider] }), ...controls, details.section]);
 }
 
@@ -667,9 +710,16 @@ function keyDialog(item, request, profile = {}) {
   type.value = draft.kind || "api-key";
   const provider = node("select");
   for (const [id, name] of Object.entries(services)) if (id !== "totp") provider.add(new Option(name, id));
-  const service = labeled("Service", provider, "Only Brave Search supports an approved web search.");
+  const service = labeled("Service", provider, "Choose Any service and set its API address below. Brave Search has a built-in web search.");
   const details = keyDetails(draft);
   let input = credentialFields(type.value, { ...draft, ...profile });
+  const api = apiFields(draft.api);
+  const showApi = () => {
+    api.box.hidden = !!item || loginKind(type.value) || (request ? request.provider : provider.value) !== "generic";
+    if (api.box.hidden) api.clear(); // a hidden required field would block saving
+  };
+  provider.onchange = showApi;
+  showApi();
   if (item) {
     content.push(pairs({ Alias: item.alias, Type: kinds[type.value] }), node("small", "Replaces the stored credential. Alias sharing stays the same."));
   } else {
@@ -687,15 +737,17 @@ function keyDialog(item, request, profile = {}) {
     input = next;
     service.hidden = loginKind(type.value);
     if (service.hidden) provider.value = "generic";
+    showApi();
     $("form-error").hidden = true;
   };
-  content.push(input.box, details.section);
+  content.push(input.box, api.box, details.section);
   if (request) content.push(node("small", "Saving stays private. The agent must request sharing separately."), denyButton(request));
   const save = () => {
     const value = input.read();
     const annotations = details.read(type.value);
     if (item) return change("rotate", { id: item.id, revision: item.updatedAt, value, details: annotations }, "Credential replaced.");
     const body = { alias: alias.value.trim(), provider: request ? request.provider : provider.value, value, details: annotations };
+    if (!api.box.hidden) body.api = api.read();
     if (request) body.requestId = request.id;
     return change("create", body, "Credential saved privately.");
   };
@@ -930,6 +982,7 @@ function manage(item) {
     pairs({ Alias: item.alias, Service: services[item.provider], Updated: date(item.updatedAt),
       "Last use": last ? date(last.at) : "No recent record" }),
     pairs({ Type: kinds[item.details?.kind || "api-key"], "Block from": item.details?.expiresOn || "No expiry set",
+      ...(item.provider === "generic" && !loginKind(item.details?.kind) ? { "API address": item.api?.url || "Not set. Storage only" } : {}),
       Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" }),
     button("Edit details", () => editDetails(item)),
     node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
@@ -968,9 +1021,11 @@ function reviewShare(req) {
   const allow = duration => change("share", {
     requestId: req.id, id: req.itemId, revision: req.updatedAt, duration,
   }, duration === "once" ? "Shared once. The alias stays private." : "Shared until lock, revocation or session end.");
-  const content = [pairs({ Alias: req.alias, Service: services[req.provider] || "Unavailable", Session: req.caller })];
+  const api = state.items.find(item => item.id === req.itemId)?.api;
+  const content = [pairs({ Alias: req.alias, Service: services[req.provider] || "Unavailable",
+    ...(api ? { "API address": api.url } : {}), Session: req.caller })];
   if (active) {
-    content.push(node("p", "Only the alias, service and a reference are shared. Secrets and connection details stay private."),
+    content.push(node("p", "Only the alias, service, any API address and a reference are shared. Secrets and connection details stay private."),
       node("p", "Allow once permits one supported follow-up request before expiry. Actions and verification codes still require your review."),
       button("Allow for this session", () => allow("session")),
       node("small", "This session can find the alias until Vault locks, you revoke access or the session ends."));
@@ -1023,7 +1078,27 @@ async function reviewRemote(req) {
       denyButton(req)], { requestId: req.id });
   }
 }
+function reviewApi(req) {
+  const { method, url, headers, body } = req.http;
+  const active = state.status.available && req.available && req.sendsKeyAs && state.caller === req.caller;
+  const { host } = new URL(url);
+  const content = [pairs({ Alias: req.alias, Session: req.caller, Destination: host })];
+  if (active) {
+    content.push(node("h3", "Exact request"), node("pre", method + " " + url, "request-note"),
+      node("pre", [req.sendsKeyAs, ...Object.entries(headers).map(([k, v]) => k + ": " + v)].join("\n"), "request-note"));
+    if (body !== undefined) content.push(node("h3", "Body"), node("pre", body, "request-note"));
+    if (method !== "GET" && method !== "HEAD") content.push(node("p", "This request can change data at the service.", "warning"));
+    content.push(node("p", "Vault sends this once and adds the key itself. The agent receives the reply with the key removed."));
+  } else {
+    content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
+  }
+  content.push(denyButton(req));
+  openDialog(active ? "Allow request to " + host + "?" : "Review request", "Allow once",
+    active ? () => change("approve", { requestId: req.id }, "Approved one request to " + host + ".") : null,
+    content, { requestId: req.id });
+}
 function review(req) {
+  if (req.kind === "access" && req.http) return reviewApi(req);
   if (req.kind === "access" && req.task) return reviewRemote(req);
   if (req.kind === "share") return reviewShare(req);
   if (req.kind === "authentication") return reviewCode(state.items.find(item => item.id === req.itemId), req);

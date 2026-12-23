@@ -67,7 +67,7 @@ function checkServer(version, executable, args) {
   const [hello, list, search] = replies.map(r => r.result);
   assert.deepEqual(hello.serverInfo, { name: "agent-vault", version });
   assert.deepEqual(list.tools.map(t => t.name).sort(), [
-    "vault_open", "vault_request_access", "vault_request_authentication", "vault_request_save", "vault_request_share", "vault_request_status",
+    "vault_open", "vault_request_access", "vault_request_api", "vault_request_authentication", "vault_request_save", "vault_request_share", "vault_request_status",
     "vault_run_action", "vault_search",
   ]);
   const authentication = list.tools.find(t => t.name === "vault_request_authentication");
@@ -75,6 +75,9 @@ function checkServer(version, executable, args) {
   assert.deepEqual(access.properties.action.enum, ["ssh-disk", "ssh-service", "db-check", "db-count", "db-nulls"]);
   assert.deepEqual(Object.keys(access.properties).sort(), ["action", "column", "itemId", "query", "service", "table"]);
   assert.equal(access.additionalProperties, false);
+  const api = list.tools.find(t => t.name === "vault_request_api").inputSchema;
+  assert.deepEqual(Object.keys(api.properties).sort(), ["body", "headers", "itemId", "method", "url"]);
+  assert.equal(api.additionalProperties, false);
   const sharing = list.tools.find(t => t.name === "vault_request_share").inputSchema;
   assert.deepEqual(Object.keys(sharing.properties), ["alias"]);
   assert.equal(sharing.additionalProperties, false);
@@ -82,7 +85,7 @@ function checkServer(version, executable, args) {
   assert.equal(prefill.additionalProperties, false);
   assert.deepEqual(prefill.required, ["kind"]);
   assert.deepEqual(Object.keys(prefill.properties).sort(), [
-    "database", "engine", "expiresOn", "host", "kind", "port", "scopes", "tags", "url", "username",
+    "api", "database", "engine", "expiresOn", "host", "kind", "port", "scopes", "tags", "url", "username",
   ]);
   assert.deepEqual(authentication.inputSchema.required, ["itemId"]);
   assert.deepEqual(Object.keys(authentication.inputSchema.properties), ["itemId"]);

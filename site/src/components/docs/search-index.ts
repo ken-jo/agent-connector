@@ -211,7 +211,7 @@ const sectionHeadings: Record<string, { id: string; title: string }[]> = {
     { id: "vault-details", title: "Share a key across hosts, edit scopes and manage expiry" },
     { id: "vault-stdio", title: "Connect Vault MCP over stdio" },
     { id: "vault-terminal", title: "Enter keys in a terminal" },
-    { id: "vault-approvals", title: "Approve a single Brave search" },
+    { id: "vault-approvals", title: "Approve one API request, search or server check" },
   ],
   overview: [
     { id: "user-workflows", title: "Choose a task" },

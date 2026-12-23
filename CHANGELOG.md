@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Agent Vault can use an API key with any HTTPS service. Set the key's API address and how the service expects it (Bearer, custom header, query parameter or Basic authentication). The new `vault_request_api` tool proposes one request under that address. You review the exact method, URL, headers and body, and Vault adds the key itself. Previously only Brave Search keys could be used.
+- Vault activity records what each approval, denial and result covered, such as `GET api.github.com/user/repos?… · HTTP 200`. Keys, query values, bodies and replies are left out.
+
 ## 0.9.0 — 2026-12-14
 
 ### Added

@@ -128,8 +128,10 @@ private save in OMP, connect Agent Vault MCP in the other host. Ask it to call
 `vault_request_share` with the exact alias. Choose **Allow once**, **Allow for this session**
 or **Deny request** in the local window. Only session grants appear in `vault_search`.
 They end on lock, revocation or MCP process exit. A process can span multiple chats.
-Storage-only entries cannot perform actions or supply model login credentials.
-Brave Search entries can run one reviewed query per approval.
+API keys can call the HTTPS address you set for them, one reviewed request per
+approval. See [Use an API key with any service](../packages/agent-vault/README.md#use-an-api-key-with-any-service).
+Brave Search entries can run one reviewed query per approval. Entries without an
+address are storage only. No entry supplies model login credentials.
 
 ### Track expiry and permissions
 
@@ -260,14 +262,19 @@ Vault window can manage the same stored keys but has no current MCP caller.
    requests expire five minutes after creation. `vault_run_action` consumes
    one approval, even on failure. Brave receives the query and authentication
    header. The agent receives result titles and URLs.
-4. **Approve a connection.** With a shared SSH or database profile, review the
+4. **Approve an API request.** For any other API key, set its address under
+   **Manage → Edit details**. `vault_request_api` then opens the exact method,
+   URL, headers and body for review. The key only goes to that address. The agent
+   receives the status and reply text with the key removed.
+5. **Approve a connection.** With a shared SSH or database profile, review the
    saved destination and exact command or SQL requested via `vault_request_access`.
    Supply a trusted SSH fingerprint locally or require verified database TLS.
    Each approval allows one `vault_run_action` attempt. The agent receives disk
    usage, a service state, connection confirmation or a count.
-5. **Review and revoke.** Use **Credentials** to remove a session's visibility,
-   replace a value or delete a local entry. Review **Activity** for decisions
-   and outcomes. Local deletion does not cancel a key at its provider.
+6. **Review and revoke.** Use **Credentials** to remove a session's visibility,
+   replace a value or delete a local entry. Review **Activity** for decisions,
+   the work they covered and outcomes. It leaves out keys, query values, bodies
+   and replies. Local deletion does not cancel a key at its provider.
 
 Values use macOS Keychain, Linux Secret Service or Windows Credential Manager.
 If the native store is unavailable, restore access to it before saving.

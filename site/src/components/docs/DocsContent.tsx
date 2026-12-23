@@ -4786,11 +4786,11 @@ export function VaultGuide() {
         the hidden value and press Enter. Ctrl+C cancels a prompt or exits
         while idle. To save independently, run <C>node dist/cli.js vault add work-api</C>.
       </P>
-      <H3 id="vault-approvals">Approve a single search</H3>
+      <H3 id="vault-approvals">Approve a single action</H3>
       <P>
         Each <C>vault-mcp</C> process has its own session. Use the browser window
         it opens for sharing and approvals. The standalone Vault can manage the
-        stored keys independently. Sharing and search approvals need a local desktop browser.
+        stored keys independently. Sharing and approvals need a local desktop browser.
       </P>
       <P>
         After approval, the first <C>vault_request_status</C> check returns an item reference.
@@ -4808,6 +4808,13 @@ export function VaultGuide() {
         or NULL count. The agent never receives raw rows or a shell.
       </P>
       <P>
+        To use an API key with any service, open <strong>Manage → Edit details</strong> and set
+        its HTTPS <strong>API address</strong> and how the service expects the key. The agent calls{" "}
+        <C>vault_request_api</C> and you review the exact method, URL, headers and body. Vault adds
+        the key and only sends it to that address. The agent receives the status and reply text
+        with the key removed. Redirects are not followed.
+      </P>
+      <P>
         For a Brave Search key, <C>vault_request_access</C> asks you to review
         the query in <strong>Approvals</strong>. Deny it or approve one use.
         A request expires five minutes after creation. <C>vault_run_action</C>{" "}
@@ -4815,7 +4822,8 @@ export function VaultGuide() {
         query and authentication header. The agent receives titles and URLs.
       </P>
       <P>
-        Review decisions in <strong>Activity</strong>. In <strong>Credentials</strong>,
+        Review decisions and the work they covered in <strong>Activity</strong>. It leaves out keys,
+        query values, bodies and replies. In <strong>Credentials</strong>,
         revoke alias visibility, replace a value or delete the local entry.
         To invalidate a key at its provider, revoke it there too. Vault has no
         MCP tool for retrieving key values. Other software with control of this

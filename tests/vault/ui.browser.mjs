@@ -445,3 +445,92 @@ test("a stray Enter never approves a loopback database request", async t => {
   await modal.waitFor({ state: "hidden" });
   assert.deepEqual(bodies, [{ requestId: "req", localPlaintext: true }]);
 });
+
+test("a key for any service gets an address and sending method the user can edit", async t => {
+  const { page, vault, open } = await fixture(t, { width: 320 });
+  const bodies = [];
+  await page.route(/\/api\/vault\/(create|details)$/, route => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  await page.locator("#add").click();
+  const input = name => page.getByLabel(name, { exact: true });
+  await input("Alias").fill("Example");
+  assert.equal(await input("Send key as").isVisible(), false);
+  await input("API address · optional").fill("https://api.example.test/v1");
+  assert.equal(await input("Header name").isVisible(), false);
+  await input("Send key as").selectOption("header");
+  await input("Header name").fill("X-Api-Key");
+  await input("API key").fill("synthetic");
+  assert(await page.locator("#modal").evaluate(el => el.scrollWidth <= el.clientWidth));
+  // A built-in service or a login has its own destination.
+  await input("Service").selectOption("brave-search");
+  assert.equal(await input("API address · optional").isVisible(), false);
+  await input("Service").selectOption("generic");
+  assert.equal(await input("API address · optional").inputValue(), "");
+  await input("API address · optional").fill("https://api.example.test/v1");
+  await input("Send key as").selectOption("query");
+  await input("Parameter name").fill("api_key");
+  await page.locator("#submit").click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.deepEqual(bodies[0].api, { url: "https://api.example.test/v1", auth: "query", name: "api_key" });
+  assert.equal(bodies[0].provider, "generic");
+
+  Object.assign(vault.items[0], { provider: "generic", api: { url: "https://api.example.test", auth: "bearer" } });
+  await page.locator("#refresh").click();
+  await page.getByText("Sends to api.example.test").waitFor();
+  await page.getByRole("button", { name: "Manage Research key" }).click();
+  await page.getByRole("button", { name: "Edit details" }).click();
+  assert.equal(await input("API address · optional").inputValue(), "https://api.example.test");
+  await input("API address · optional").fill("");
+  await page.locator("#submit").click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.equal(bodies[1].api, null);
+});
+
+test("an API approval shows the exact request without the key and approves only on purpose", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+  const item = vault.items[0];
+  Object.assign(item, { provider: "generic", api: { url: "https://api.example.test", auth: "bearer" } });
+  const http = { method: "POST", url: "https://api.example.test/v1/issues?draft=1", headers: { "content-type": "application/json" },
+    body: '{"title":"<b>Hello</b>"}' };
+  vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: "generic", itemId: item.id, updatedAt: item.updatedAt,
+    alias: item.alias, available: true, expiresAt: start + 300000, http, sendsKeyAs: "Authorization: Bearer ••••" }];
+  const bodies = [];
+  await page.route("**/api/vault/approve", route => {
+    bodies.push(route.request().postDataJSON());
+    vault.requests = [];
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  const modal = page.getByRole("dialog");
+  await modal.getByText("Allow request to api.example.test?").waitFor();
+  assert.deepEqual(await modal.locator("pre").allTextContents(), ["POST " + http.url,
+    "Authorization: Bearer ••••\ncontent-type: application/json", http.body]);
+  assert.match(await modal.textContent(), /can change data/);
+  assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.equal(await page.evaluate(() => document.activeElement.id), "cancel");
+  await page.keyboard.press("Enter");
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(bodies, []);
+  await page.getByRole("button", { name: "Review" }).click();
+  await modal.getByRole("button", { name: "Allow once" }).click();
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(bodies, [{ requestId: "req" }]);
+});
+
+test("activity shows and searches what was done", async t => {
+  const { page, vault, start, open } = await fixture(t, { width: 320 });
+  const event = { at: new Date(start).toISOString(), id: "entry", caller: "session-test" };
+  vault.activity = [{ ...event, action: "success", detail: "GET api.example.test/v1/items?… · HTTP 200" },
+    { ...event, action: "granted" }];
+  await open();
+  await page.locator("#workspace").waitFor();
+  await page.evaluate(() => { location.hash = "activity"; });
+  await page.getByText("GET api.example.test/v1/items?… · HTTP 200").waitFor();
+  assert.equal(await page.locator(".item.activity").count(), 2);
+  await page.locator("#search").fill("api.example.test");
+  assert.equal(await page.locator(".item.activity").count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+});
