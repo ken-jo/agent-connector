@@ -25,9 +25,7 @@ beforeEach(async () => {
   // The Linux backend is easy to replace. Locking is tested with its own policy.
   store = new VaultStore(root, { platform: "linux", exec });
   id = store.create("Service", "generic", "synthetic-key", details, api).id;
-  store.grant(id, "session-0000000000000000");
   agent = new VaultRequests(store, launch, send);
-  store.grant(id, agent.caller);
 });
 afterEach(() => { agent.close(); rmSync(root, { recursive: true, force: true }); });
 const call = async (name: string, args: Row, by = agent) => await by.tools().find(tool => tool.name === name)!.run(args) as Row;
@@ -62,15 +60,13 @@ it("still asks for everything else", async () => {
   await expect(ask("0/items")).rejects.toThrow("Request not accepted");
   await expect(call("vault_request_api", { itemId: id, url: "https://evil.test/v1" })).rejects.toThrow("Request not accepted");
   const other = store.create("Other", "generic", "another-key", details, api);
-  store.grant(other.id, agent.caller);
   expect((await call("vault_request_api", { itemId: other.id, url: api.url })).state).toBe("pending");
   const second = new VaultRequests(store, async () => {}, send);
-  store.grant(id, second.caller);
   expect((await ask("/items", {}, second)).state).toBe("pending");
   second.close();
 });
 
-it("offers the session only for a GET whose alias is shared for the session", async () => {
+it("offers the session only for a GET", async () => {
   const get = await ask();
   expect(agent.pending()[0]).toMatchObject({ sessionScope: api.url });
   agent.decide(get.requestId, true);
@@ -80,13 +76,6 @@ it("offers the session only for a GET whose alias is shared for the session", as
   expect(() => agent.decide(post.requestId, true, { scope: "session" })).toThrow("invalid-request");
   expect(() => agent.decide(post.requestId, true, { scope: "forever" })).toThrow("invalid-request");
 
-  store.create("Once", "generic", "another-key", details, api);
-  const share = await call("vault_request_share", { alias: "Once" });
-  const pending = agent.pending().find(r => r.id === share.requestId)! as Row;
-  agent.share({ requestId: share.requestId, id: pending.itemId, revision: pending.updatedAt, duration: "once" });
-  const { itemId } = await call("vault_request_status", { requestId: share.requestId });
-  const single = await call("vault_request_api", { itemId, url: api.url });
-  expect(() => agent.decide(single.requestId, true, { scope: "session" })).toThrow("invalid-request");
 });
 
 it.each<[string, () => void]>([
@@ -105,14 +94,6 @@ it.each<[string, () => void]>([
   expect((await ask()).state).toBe("pending");
 });
 
-it("ends when the alias is revoked, even if it is shared again", async () => {
-  await allow();
-  store.revoke(id, agent.caller);
-  await expect(ask()).rejects.toThrow();
-  store.grant(id, agent.caller);
-  expect((await ask()).state).toBe("pending");
-});
-
 it("ends when the key is deleted", async () => {
   await allow();
   store.delete(id);
@@ -124,7 +105,6 @@ it("ends when Vault locks", async () => {
   const guarded = new VaultStore(root, options);
   await guarded.protection.unlock();
   const locked = new VaultRequests(guarded, async () => {}, send);
-  guarded.grant(id, locked.caller);
   const { requestId } = await ask("/items", {}, locked);
   locked.decide(requestId, true, { scope: "session" });
   const waiting = await ask("/items", {}, locked);
@@ -132,7 +112,6 @@ it("ends when Vault locks", async () => {
   guarded.lockAll();
   await guarded.protection.unlock();
   expect(await call("vault_request_status", { requestId: waiting.requestId }, locked)).toEqual({ state: "locked" });
-  guarded.grant(id, locked.caller);
   expect(locked.reads()).toEqual([]);
   expect((await ask("/items", {}, locked)).state).toBe("pending");
   locked.close();

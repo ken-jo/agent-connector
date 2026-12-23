@@ -2,11 +2,6 @@
 .count.pending,.warning { color:var(--warn) }
 #manager { margin-top:30px; border-top:1px solid var(--edge); border-radius:0 }
 main { max-width:1190px }
-#summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
-#summary button { padding:19px 22px; justify-content:space-between; border-radius:16px; border-color:var(--edge); color:var(--muted) }
-#summary button[aria-pressed=true] { background:var(--wash); color:var(--accent); border-color:var(--accent) }
-#summary button:hover { border-color:var(--accent) }
-#summary strong { font-size:28px; letter-spacing:-.05em; font-variant-numeric:tabular-nums }
 #context,.line,.buttons { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
 #context a { margin-left:auto }
 .deadline { font:13px var(--mono); font-variant-numeric:tabular-nums }
@@ -99,9 +94,6 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
 #modal .line .caller { font: .84rem var(--mono) }
 
 @media(max-width:720px) {
-  #summary { gap:6px }
-  #summary button { flex-direction:column-reverse; padding:12px 3px; font-size:12px; gap:2px; border-radius:12px }
-  #summary strong { font-size:23px }
   .heading { gap:16px }
   .heading p { font-size:14px }
   .item,.item.activity { padding-inline:0 }
@@ -155,3 +147,6 @@ dd { margin: 0; unicode-bidi: isolate; white-space: pre-wrap }
 #fields .credential-fields input[type=file] { padding:9px; font-size:13px }
 #fields label[hidden] { display:none }
 @media (max-width:380px) { .host-port { grid-template-columns:minmax(0,1fr) 76px; gap:8px } }
+#still-open { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:14px }
+#still-open[hidden] { display:none }
+#still-open button { flex:none }

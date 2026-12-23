@@ -8,7 +8,7 @@ import { apiHost, parseApi, validApi, type ApiAccess } from "./api.js";
 import { randomUUID } from "node:crypto";
 import { currentCode, normalizeSetup } from "./totp.js";
 import { encodeCredential, isLogin, maxParts, readCredential } from "./credentials.js";
-import { matchesKind, remotePlan, runRemote, type RemoteTask, type RemoteConsent } from "./remote.js";
+import { validPrograms } from "./programs.js";
 import {
   lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync,
 } from "node:fs";
@@ -27,6 +27,8 @@ export interface VaultItem {
   details?: KeyDetails;
   /** The only address this key may be sent to. Set by the user, not an agent. */
   api?: ApiAccess;
+  /** The only programs a session may run with this key. Absent means any. */
+  programs?: string[];
 }
 
 export interface VaultEvent {
@@ -44,7 +46,7 @@ interface StoredItem extends Omit<VaultItem, "grants"> {
   /** A new keystore account is staged for every rotation. Never exposed by the UI. */
   slot: string;
   parts?: number;
-  /** Only rotating the key or changing this caller's grant invalidates its approvals. */
+  /** Sessions the user let run programs with this key. A change to the item ends them. */
   grantedAt: Record<string, string>;
 }
 interface State {
@@ -109,13 +111,12 @@ function itemOf(state: State, id: string): StoredItem {
   return item;
 }
 
-function revokeGrants(state: State, caller?: string) {
+function revokeGrants(state: State, caller?: string, keep: string[] = []) {
   let changed = false;
   for (const item of state.items) {
     for (const session of Object.keys(item.grantedAt)) {
-      if (caller && session !== caller) continue;
+      if (caller && (session !== caller || keep.includes(item.id))) continue;
       delete item.grantedAt[session];
-      item.updatedAt = nextRevision(item.updatedAt);
       append(state, "revoked", item.id, session);
       changed = true;
     }
@@ -123,14 +124,26 @@ function revokeGrants(state: State, caller?: string) {
   return changed;
 }
 
-function publicItem({ id, alias, provider, updatedAt, grantedAt, details, api }: StoredItem, caller?: string): VaultItem {
+function publicItem({ id, alias, provider, updatedAt, grantedAt, details, api, programs }: StoredItem): VaultItem {
   return {
     id, alias, provider,
-    ...(!caller && details ? { details } : {}),
+    ...(details ? { details } : {}),
     ...(api ? { api } : {}),
-    updatedAt: caller ? grantedAt[caller] ?? updatedAt : updatedAt,
-    grants: caller ? [caller] : Object.keys(grantedAt),
+    ...(programs ? { programs } : {}),
+    updatedAt, grants: Object.keys(grantedAt),
   };
+}
+
+function setPrograms(item: StoredItem, programs: string[]) {
+  if (programs.length) item.programs = programs;
+  else delete item.programs;
+}
+const describePrograms = (item: StoredItem) => "Only for · " + (item.programs?.join(", ") ?? "any program");
+
+/** The user allowed the item as it was. Any change needs a new answer. */
+function endGrants(item: StoredItem) {
+  item.updatedAt = nextRevision(item.updatedAt);
+  item.grantedAt = {};
 }
 
 function append(state: State, action: string, id: string, caller = "local", detail?: string, via?: "session"): void {
@@ -168,6 +181,7 @@ function readState(path: string): State {
       && data.items.every(row => isId(row.id) && isId(row.slot)
         && (row.details === undefined || validDetails(row.details))
         && (row.api === undefined || (row.provider === "generic" && row.parts === undefined && validApi(row.api)))
+        && (row.programs === undefined || (row.programs.length > 0 && validPrograms(row.programs)))
         && (isLogin(row.details?.kind) ? row.provider === "generic" && validParts(row.parts) : row.parts === undefined)
         && validAlias(row.alias) && isProvider(row.provider) && isTimestamp(row.updatedAt)
         && row.grantedAt && typeof row.grantedAt === "object" && !Array.isArray(row.grantedAt)
@@ -226,10 +240,10 @@ type Options = Pick<SecretBackendOptions, "platform" | "exec" | "keychainPath"> 
 
 export class VaultStore {
   private display?: {
-    token: string; id: string; revision: string; scope: AbortSignal; until: number; caller?: string;
+    token: string; id: string; revision: string; scope: AbortSignal; until: number;
   };
   readonly protection: VaultProtection;
-  private readonly dir: string;
+  readonly dir: string;
   private readonly path: string;
   private readonly native: SecretStore | null;
 
@@ -281,10 +295,10 @@ export class VaultStore {
   }
 
   /** Session cleanup is allowed even after expiry. It cannot read or grant access. */
-  endSession(caller: string) {
+  endSession(caller: string, keep: string[] = []) {
     if (!isCaller(caller)) throw new VaultError("invalid-caller");
     this.exclusiveRaw(state => {
-      if (revokeGrants(state, caller)) writePrivateJson(this.path, state);
+      if (revokeGrants(state, caller, keep)) writePrivateJson(this.path, state);
     });
   }
 
@@ -336,26 +350,37 @@ export class VaultStore {
   }
 
   list(): VaultItem[] {
-    return this.state().items.map(item => publicItem(item));
+    return this.state().items.map(publicItem);
   }
 
-  search(caller: string, query: string, usableOnly = false): VaultItem[] {
-    if (!isCaller(caller) || typeof query !== "string" || query.length > 128) throw new VaultError("invalid-query");
+  /** Aliases, services and program names only. Labels stay in the local window. */
+  search(query: string): VaultItem[] {
+    if (typeof query !== "string" || query.length > 128) throw new VaultError("invalid-query");
     const term = normalize(query);
-    return this.state().items.filter(item => (!usableOnly || !expired(item.details)) && Object.hasOwn(item.grantedAt, caller)
-      && (normalize(item.alias).includes(term) || item.provider.includes(term)))
-      .map(item => publicItem(item, caller));
+    return this.usable().filter(item => [item.alias, item.provider, ...item.programs ?? []].some(v => normalize(v).includes(term)));
   }
 
-  create(alias: string, provider: VaultItem["provider"], value: unknown, details?: unknown, api?: unknown): VaultItem {
+  usable(): VaultItem[] {
+    return this.list().filter(item => !expired(item.details));
+  }
+
+  find(alias: string) {
+    return this.usable().find(item => normalize(item.alias) === normalize(alias));
+  }
+
+  create(alias: string, provider: VaultItem["provider"], value: unknown, details?: unknown, api?: unknown, programs: unknown = []): VaultItem {
+    if (!validPrograms(programs) || (provider === "totp" && programs.length)) throw new VaultError("invalid-programs");
     if (!validAlias(alias) || !isProvider(provider)) throw new VaultError("invalid-item");
     if (typeof value === "string") validateValue(value, alias);
     return this.save({ id: randomUUID(), alias: alias.trim().normalize("NFC"), provider,
-      ...(api === undefined || api === null ? {} : { api: parseApi(api) }) }, value, details);
+      ...(api === undefined || api === null ? {} : { api: parseApi(api) }),
+      ...(programs.length ? { programs } : {}) }, value, details);
   }
 
-  /** Omitting api keeps the approved address. Null removes it. */
-  updateDetails(id: string, details: unknown, revision: unknown, api?: unknown): void {
+  /** Omitting api keeps the approved address. Null removes it. Omitting
+   * programs keeps the list. An empty one allows any program. */
+  updateDetails(id: string, details: unknown, revision: unknown, api?: unknown, programs?: unknown): void {
+    if (programs !== undefined && !validPrograms(programs)) throw new VaultError("invalid-programs");
     if (!validDetails(details)) throw new VaultError("invalid-details");
     const next = api === undefined || api === null ? undefined : parseApi(api);
     this.update(state => {
@@ -365,6 +390,7 @@ export class VaultStore {
       }
       if (item.updatedAt !== revision) throw new VaultError("access-changed");
       const before = JSON.stringify(item.api);
+      const only = JSON.stringify(item.programs);
       if (next) {
         if (item.provider !== "generic" || item.parts) throw new VaultError("invalid-api");
         const secret = this.readValue(item, state);
@@ -372,10 +398,26 @@ export class VaultStore {
         item.api = next;
       } else if (api === null) delete item.api;
       item.details = details;
-      item.updatedAt = nextRevision(item.updatedAt);
-      for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
-      append(state, "updated", id, undefined, JSON.stringify(item.api) === before ? undefined
-        : item.api ? "API address · " + apiHost(item.api) : "API address removed");
+      if (programs) setPrograms(item, programs);
+      endGrants(item);
+      const changes = [
+        ...(JSON.stringify(item.api) === before ? [] : [item.api ? "API address · " + apiHost(item.api) : "API address removed"]),
+        ...(JSON.stringify(item.programs) === only ? [] : [describePrograms(item)]),
+      ];
+      append(state, "updated", id, undefined, changes.join(" · "));
+    });
+  }
+
+  /** The user's answer to vault_request_program. */
+  updatePrograms(id: string, revision: unknown, programs: unknown): VaultItem {
+    if (!validPrograms(programs)) throw new VaultError("invalid-programs");
+    return this.update(state => {
+      const item = itemOf(state, id);
+      if (item.provider === "totp" || item.updatedAt !== revision) throw new VaultError("access-changed");
+      setPrograms(item, programs);
+      endGrants(item);
+      append(state, "updated", id, undefined, describePrograms(item));
+      return publicItem(item);
     });
   }
 
@@ -395,7 +437,7 @@ export class VaultStore {
   }
 
   /** Stage a fresh account so failed saves leave an existing key intact. */
-  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider" | "api">, value: unknown, details?: unknown, revision?: unknown): VaultItem {
+  private save(target: string | Pick<VaultItem, "id" | "alias" | "provider" | "api" | "programs">, value: unknown, details?: unknown, revision?: unknown): VaultItem {
     return this.exclusive(state => {
       const item: StoredItem = typeof target === "string"
         ? itemOf(state, target)
@@ -440,8 +482,7 @@ export class VaultStore {
         if (!previous) state.items.push(item);
         item.slot = slot;
         if (structured) item.parts = chunks.length;
-        item.updatedAt = nextRevision(item.updatedAt);
-        for (const caller of Object.keys(item.grantedAt)) item.grantedAt[caller] = item.updatedAt;
+        endGrants(item);
         append(state, previous ? "rotated" : "created", item.id, undefined,
           [item.provider === "generic" ? kindLabels[item.details?.kind ?? "api-key"] : providerLabel(item.provider),
             ...(item.api ? [apiHost(item.api)] : [])].join(" · "));
@@ -474,46 +515,48 @@ export class VaultStore {
     });
   }
 
-  grant(id: string, caller: string): VaultItem {
-    return this.setGrant(id, caller, true);
-  }
-
-  /** Resolve only in the unlocked review window, never as an MCP lookup. */
-  shareCandidate(alias: string) {
-    const item = this.state().items.find(row => normalize(row.alias) === normalize(alias) && !expired(row.details));
-    return item && publicItem(item);
-  }
-
-  reviewShare(alias: string, id: string, revision: string, caller: string, duration: "once" | "session") {
+  /** Lets one session run programs with this key. Returns the revision that
+   * release() needs, so an earlier grant does not come back with a new one. */
+  grant(id: string, caller: string, detail?: string): string {
     if (!isCaller(caller)) throw new VaultError("invalid-caller");
     return this.update(state => {
       const item = itemOf(state, id);
-      if (normalize(item.alias) !== normalize(alias) || item.updatedAt !== revision || expired(item.details)
-          || Object.hasOwn(item.grantedAt, caller)) throw new VaultError("access-changed");
-      if (duration === "session") {
-        item.updatedAt = nextRevision(item.updatedAt);
-        item.grantedAt[caller] = item.updatedAt;
-      }
-      append(state, duration === "session" ? "granted" : "shared-once", id, caller);
-      return publicItem(item, caller);
+      if (item.provider === "totp" || expired(item.details)) throw new VaultError("not-available");
+      append(state, "granted", id, caller, detail);
+      return item.grantedAt[caller] = nextRevision(item.grantedAt[caller] ?? item.updatedAt);
     });
   }
 
-  revoke(id: string, caller: string): VaultItem {
-    return this.setGrant(id, caller, false);
+  revoke(id: string, caller: string) {
+    if (!isCaller(caller)) throw new VaultError("invalid-caller");
+    this.update(state => {
+      const item = itemOf(state, id);
+      if (!Object.hasOwn(item.grantedAt, caller)) return;
+      delete item.grantedAt[caller];
+      append(state, "revoked", id, caller);
+    });
   }
 
-  private setGrant(id: string, caller: string, grant: boolean): VaultItem {
+  /** Readable while locked, for a grant that outlasts the automatic lock. */
+  granted(id: string, caller: string, revision: string) {
+    return this.read().items.some(item => item.id === id && item.grantedAt[caller] === revision && !expired(item.details));
+  }
+
+  /**
+   * Hand a key to one program run. The session grant is the permission here,
+   * so this works while Vault is locked. The caller decides whether its grant
+   * lasts that long. Lock all removes every grant.
+   */
+  release(id: string, caller: string, revision: string, detail: string): string {
     if (!isCaller(caller)) throw new VaultError("invalid-caller");
-    return this.update(state => {
+    return this.exclusiveRaw(state => {
       const item = itemOf(state, id);
-      if (Object.hasOwn(item.grantedAt, caller) !== grant) {
-        item.updatedAt = nextRevision(item.updatedAt);
-        if (grant) item.grantedAt[caller] = item.updatedAt;
-        else delete item.grantedAt[caller];
-        append(state, grant ? "granted" : "revoked", id, caller);
-      }
-      return publicItem(item, grant ? caller : undefined);
+      if (item.provider === "totp" || item.grantedAt[caller] !== revision) throw new VaultError("access-changed");
+      if (expired(item.details)) throw new VaultError("key-expired");
+      const secret = item.parts ? this.credential(item) : this.nativeValue(item.slot);
+      append(state, "success", id, caller, detail);
+      writePrivateJson(this.path, state);
+      return typeof secret === "string" ? secret : (secret.password ?? secret.privateKey) as string;
     });
   }
 
@@ -533,53 +576,41 @@ export class VaultStore {
     this.update(state => append(state, action, id, caller, detail, via));
   }
 
-  private readValue(item: StoredItem, state: State) {
+  private nativeValue(slot: string) {
     let value: string | null;
-    try { value = this.keystore().get(item.slot); }
+    try { value = this.keystore().get(slot); }
     catch { throw new VaultError("backend-unavailable"); }
     if (!value) throw new VaultError("not-found");
+    return value;
+  }
+
+  private readValue(item: StoredItem, state: State) {
+    const value = this.nativeValue(item.slot);
     this.protection.requireOpen(state.protection ?? initialPolicy);
     return value;
   }
 
-  private profile(id: string, revision: unknown, action?: { caller: string; once: boolean; task: RemoteTask }) {
-    return this.exclusive(state => {
-      const item = itemOf(state, id);
-      const version = action && !action.once ? item.grantedAt[action.caller] : item.updatedAt;
-      if (!item.parts || !item.details || !version || version !== revision) throw new VaultError("access-changed");
-      if (action && (!isCaller(action.caller) || expired(item.details) || !matchesKind(action.task, item.details.kind))) {
-        throw new VaultError("not-available");
-      }
-      const native = this.keystore();
-      let encoded = "";
-      for (let i = 0; i < item.parts; i++) {
-        const chunk = native.get(part(item.slot, i));
-        if (!chunk) throw new VaultError("not-found");
-        encoded += chunk;
-      }
-      this.protection.requireOpen(state.protection ?? initialPolicy);
-      return readCredential(item.details, encoded, item.alias);
-    });
+  private credential(item: StoredItem): { connection: Record<string, unknown>; password?: unknown; privateKey?: unknown } {
+    let encoded = "";
+    for (let i = 0; i < item.parts!; i++) encoded += this.nativeValue(part(item.slot, i));
+    return readCredential(item.details!, encoded, item.alias);
   }
 
   // Private local editor only. Never return the full record, even to the UI.
   connection(id: string, revision: unknown) {
-    return this.profile(id, revision).connection;
-  }
-
-  planRemote(id: string, revision: string, action: { caller: string; once: boolean; task: RemoteTask }) {
-    return remotePlan(action.task, this.profile(id, revision, action).connection);
-  }
-
-  executeRemote(id: string, revision: string, action: { caller: string; once: boolean; task: RemoteTask },
-    consent: RemoteConsent, signal: AbortSignal) {
-    return runRemote(action.task, this.profile(id, revision, action), consent, signal);
+    return this.exclusive(state => {
+      const item = itemOf(state, id);
+      if (!item.parts || !item.details || item.updatedAt !== revision) throw new VaultError("access-changed");
+      const { connection } = this.credential(item);
+      this.protection.requireOpen(state.protection ?? initialPolicy);
+      return connection;
+    });
   }
 
   // A short-lived display is local to one UI process. No seed or code is
   // cached here, persisted in the index, or exposed as an MCP tool result.
   async showCode(id: string, revision: string, signal: AbortSignal, unlockToken?: string, request?: {
-    caller: string; check: () => void; once?: boolean;
+    caller: string; check: () => void;
   }) {
     const item = itemOf(this.state(), id);
     if (item.provider !== "totp" || item.updatedAt !== revision) throw new VaultError("access-changed");
@@ -588,7 +619,7 @@ export class VaultStore {
     if (scope.aborted || signal.aborted) throw new VaultError("verification-cancelled");
     request?.check();
     const display = {
-      token: randomUUID(), id, revision, scope, caller: request?.once ? undefined : request?.caller,
+      token: randomUUID(), id, revision, scope,
       until: Math.min(Date.now() + 90_000, this.protection.status().expiresAt ?? 0),
     };
     this.display = display;
@@ -610,8 +641,7 @@ export class VaultStore {
     }
     return this.exclusive(state => {
       const item = itemOf(state, view.id);
-      if (item.provider !== "totp" || item.updatedAt !== view.revision ||
-          (view.caller && !Object.hasOwn(item.grantedAt, view.caller))) throw new VaultError("access-changed");
+      if (item.provider !== "totp" || item.updatedAt !== view.revision) throw new VaultError("access-changed");
       const code = currentCode(this.readValue(item, state));
       if (Date.now() >= view.until || view.scope.aborted) throw new VaultError("display-expired");
       return { ...code, token, until: view.until };
@@ -624,7 +654,7 @@ export class VaultStore {
 
   /** Internal to an approved provider action. Never return credentials over MCP. */
   withSecret<T>(id: string, fn: (value: string, api?: ApiAccess) => T, approval?: {
-    caller: string; updatedAt: string; provider?: ProviderId; once?: boolean;
+    caller: string; updatedAt: string; provider?: ProviderId;
   }): T {
     return this.exclusive(state => {
       const item = itemOf(state, id);
@@ -632,7 +662,7 @@ export class VaultStore {
       if (expired(item.details)) throw new VaultError("key-expired");
       if (approval && (!(operationFor(item.provider) || item.api) || !isCaller(approval.caller)
         || (approval.provider !== undefined && approval.provider !== item.provider)
-        || (approval.once ? item.updatedAt : item.grantedAt[approval.caller]) !== approval.updatedAt)) {
+        || item.updatedAt !== approval.updatedAt)) {
         throw new VaultError("access-changed");
       }
       return fn(this.readValue(item, state), item.api);

@@ -8,7 +8,7 @@ and work without an SDK project. You can use either on its own.
 
 The [independent package](../packages/agent-vault/README.md) includes its own CLI, MCP server and optional OMP and Pi input extensions. It uses the same local Vault as the family commands. Install one MCP registration per host. The commands in this section apply to the release candidate. The older family archive below predates device locking.
 
-Run `agent-vault doctor` to check the environment, `agent-vault` to manage keys, or `agent-vault config` to print a registration. On macOS and supported Windows 11 desktops, unlock the requesting window to share an alias or approve an action. The initial unlock lasts five minutes. `agent-vault lock` invalidates all current sessions sharing this data path at their next check.
+Run `agent-vault doctor` to check the environment, `agent-vault` to manage keys, or `agent-vault config` to print a registration. On macOS and supported Windows 11 desktops, unlock the requesting window to allow a credential or approve a request. The initial unlock lasts five minutes. `agent-vault lock` invalidates all current sessions sharing this data path at their next check.
 
 Both packages include the same Objective-C authentication source. On macOS,
 the first device check or `doctor` builds and locally signs the app in your
@@ -59,15 +59,14 @@ Manager session only.
 
 Open **Agent Vault** in the same tab. The appearance toggle follows you between
 the two views. On a small screen, open the navigation menu to switch views.
-In **Credentials**, choose **Private** or **Discoverable** to filter the list. Search
-by alias or service and sort by update time, alias or service. **Manage → View
+In **Credentials**, search by alias, service or allowed program and sort by update time, alias or service. **Manage → View
 activity** shows only events for that entry. Reset the filter to return to all
 events. Clearing activity applies to the entire local history.
 
 A Vault opened from Manager or the standalone CLI has no requesting agent.
 Use the window opened by the agent for that session’s **Approvals**. Check the
-session, service and remaining time. **Cancel** closes the dialog without
-deciding. **Deny request** declines it. A private save does not share the alias.
+session, service and remaining time. **×** closes the dialog without
+deciding. **Deny request** declines it. Each session uses one Vault tab.
 
 ## Authenticator and agent sign-in requests
 
@@ -75,9 +74,8 @@ Use a build with Authenticator support in every host sharing this Vault before
 adding accounts. Follow the [setup steps](../packages/agent-vault/README.md#set-up-an-authenticator)
 to enroll a TOTP account. A six-digit code cannot be used as a setup key.
 
-Ask the host to call `vault_request_share` for the account alias. Approve once
-or for the current session. The host can send the `itemId` returned by
-`vault_request_status` to `vault_request_authentication`.
+The host finds the account alias with `vault_search` and sends its `id` to
+`vault_request_authentication` as `itemId`.
 Review the account and session before allowing or denying the request. The first display within 60 seconds in the tab you unlocked can use that device verification. Other displays require a new check.
 After approval, type the code directly into the service. The host can use
 `vault_request_status` with the request ID. The `shown` state records a local
@@ -110,28 +108,29 @@ and receive the final status. This requires trusting OMP and its loaded
 extensions with local input. Use the standalone terminal if you prefer to
 keep that input outside the host process.
 
-These entry paths keep the new credential private. Use `vault_open` for
+Agents can find the new alias but not its value. Use `vault_open` for
 management and revocation. The MCP tool `vault_request_save`
 prefers a running receiver for supported public labels, then uses a local browser if no receiver is available.
 An optional `prefill` object opens an editable local browser form directly.
 Use the [credential field guide](../packages/agent-vault/README.md#review-a-suggested-credential)
 for SSH passwords or private keys, web accounts and databases. Only suggest
 public details. Enter passwords, keys and passphrases in the local form.
-SSH and supported databases also offer [one-time checks](../packages/agent-vault/README.md#approve-an-ssh-or-database-check). Web accounts are storage only.
+Agents use saved credentials by [running their own commands](../packages/agent-vault/README.md#run-commands-with-a-credential).
 
 ### Reuse a key across hosts
 
 On one computer, OMP, Claude Code and Codex can use the same Vault under the
 same OS account and data directory (default `~/.agent-connector`). If you set
 `AGENT_CONNECTOR_DATA_DIR`, use the same directory for each host. After a
-private save in OMP, connect Agent Vault MCP in the other host. Ask it to call
-`vault_request_share` with the exact alias. Choose **Allow once**, **Allow for this session**
-or **Deny request** in the local window. Only session grants appear in `vault_search`.
-They end on lock, revocation or MCP process exit. A process can span multiple chats.
+private save in OMP, connect Agent Vault MCP in the other host. `vault_search`
+lists the alias there too, with a prefix for commands. The first use in that
+session asks you in the local window. Choose **Allow until Vault locks**,
+**Allow for this session** behind the arrow, or **Deny request**. A session is
+one MCP process and can span multiple chats.
 API keys can call the HTTPS address you set for them, one reviewed request per
 approval. You can also allow GET requests for the session. See [Use an API key with any service](../packages/agent-vault/README.md#use-an-api-key-with-any-service).
 Brave Search entries can run one reviewed query per approval. Entries without an
-address are storage only. No entry supplies model login credentials.
+address work with commands only. No entry supplies model login credentials.
 
 ### Track expiry and permissions
 
@@ -140,7 +139,7 @@ an optional expiry date. These local labels are searchable in the dashboard.
 They stay out of agent search results. Scopes are notes and do not configure
 permissions at the provider. Vault blocks actions from midnight UTC on the
 selected date. Change the date when replacing an expired key. Editing details
-invalidates outstanding approvals. Use **View activity** to review changes.
+invalidates outstanding approvals and permissions. Use **View activity** to review changes.
 Vault retains the latest 500 events locally unless you clear them.
 
 ## Harness Manager
@@ -245,18 +244,19 @@ This server has no Vault tools.
 }
 ```
 
-Restart the host. A local desktop browser is required for alias sharing and search approvals. Each running Vault MCP process has a separate approval inbox. Use the
-window that process opens to approve a request or share a label. A standalone
+Restart the host. A local desktop browser is required for permissions and approvals. Each running Vault MCP process has a separate approval inbox. Use the
+window that process opens to answer a request. A standalone
 Vault window can manage the same stored keys but has no current MCP caller.
 
 1. **Save.** Ask the agent to open a private entry window for an alias such as
    “Work search”. `vault_request_save` takes the alias, service and optional suggestions. Enter the
    value only in the private terminal or local masked field. The agent can check
    `vault_request_status`. Saving does not test the key with the service.
-2. **Review an alias request.** After `vault_request_share`, the first approved
-   `vault_request_status` response returns an alias, service and `itemId`.
-   A one-time ID allows one supported follow-up request before the original
-   five-minute deadline. Another MCP session needs its own grant.
+2. **Run a command.** `vault_search` returns a prefix such as
+   `agent-vault run --session … --env NAME=work-db --`. The agent puts its own
+   command after it. You see the program and command the first time a session uses
+   a credential. Later commands do not ask. A credential can be limited to
+   programs. See [Run commands with a credential](../packages/agent-vault/README.md#run-commands-with-a-credential).
 3. **Approve a search.** For a Brave Search entry, `vault_request_access` opens
    the exact query for review. Approve once or deny. Pending and approved
    requests expire five minutes after creation. `vault_run_action` consumes
@@ -266,12 +266,7 @@ Vault window can manage the same stored keys but has no current MCP caller.
    **Manage → Edit details**. `vault_request_api` then opens the exact method,
    URL, headers and body for review. The key only goes to that address. The agent
    receives the status and reply text with the key removed.
-5. **Approve a connection.** With a shared SSH or database profile, review the
-   saved destination and exact command or SQL requested via `vault_request_access`.
-   Supply a trusted SSH fingerprint locally or require verified database TLS.
-   Each approval allows one `vault_run_action` attempt. The agent receives disk
-   usage, a service state, connection confirmation or a count.
-6. **Review and revoke.** Use **Credentials** to remove a session's visibility,
+5. **Review and revoke.** Use **Credentials** to end a session's access,
    replace a value or delete a local entry. Review **Activity** for decisions,
    the work they covered and outcomes. It leaves out keys, query values, bodies
    and replies. Local deletion does not cancel a key at its provider.
@@ -279,7 +274,7 @@ Vault window can manage the same stored keys but has no current MCP caller.
 Values use macOS Keychain, Linux Secret Service or Windows Credential Manager.
 If the native store is unavailable, restore access to it before saving.
 Vault keeps alias metadata and activity under the local application data root.
-The MCP interface has no key retrieval tool. This boundary covers Vault's own
+The MCP interface has no key retrieval tool. A program you allow receives the value in its environment. This boundary covers Vault's own
 inputs and outputs. It does not isolate other software with control of the same
 OS account.
 

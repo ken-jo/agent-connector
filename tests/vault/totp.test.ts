@@ -88,8 +88,6 @@ async function call(name: string, args = {}) {
 }
 async function request() {
   const item = store.create("Work", "totp", uri);
-  await expect(call("vault_request_authentication", { itemId: item.id })).rejects.toThrow();
-  store.grant(item.id, server.requests!.caller);
   const { requestId } = await call("vault_request_authentication", { itemId: item.id });
   return { requestId, id: item.id };
 }
@@ -115,7 +113,7 @@ it("requires user verification and only reports display status on MCP", async ()
   expect(index).not.toContain(view.token);
   expect(index).not.toContain("Example");
   expect(index).not.toContain('"code":');
-  store.revoke(id, server.requests!.caller);
+  store.rotate(id, key);
   expect(await post("refresh-code", { token: view.token })).toEqual({ error: "access-changed" });
 });
 it("invalidates private displays on close, lock, timeout and replacement", async () => {
@@ -147,10 +145,10 @@ it("does not access the seed after cancellation or denial", async () => {
   expect(await post("show-code", { requestId })).toEqual({ error: "invalid-request" });
   expect(lookup).not.toHaveBeenCalled();
 });
-it("rejects a grant revoked while the device challenge is pending", async () => {
+it("rejects an account replaced while the device challenge is pending", async () => {
   const { id, requestId } = await request();
   verify.mockImplementationOnce(async () => {
-    store.revoke(id, server.requests!.caller);
+    store.rotate(id, key);
     return "verified";
   });
   expect(await post("show-code", { requestId })).toEqual({ error: "access-changed" });
@@ -215,10 +213,10 @@ it.each(["expired", "relocked", "other-tab"] as const)("asks again for a %s unlo
   expect(lookup).not.toHaveBeenCalled();
 });
 
-it("does not spend a recent unlock on a revoked request, and needs approval before reading", async () => {
+it("does not spend a recent unlock on an outdated request, and needs approval before reading", async () => {
   const first = await privateUnlock();
   const { id, requestId } = await request();
-  store.revoke(id, server.requests!.caller);
+  store.rotate(id, key);
   expect(await post("show-code", { requestId, unlockToken: first.token })).toEqual({ error: "access-changed" });
   expect(lookup).not.toHaveBeenCalled();
   const view = await post("show-code", { id, revision: store.list()[0]!.updatedAt, unlockToken: first.token });

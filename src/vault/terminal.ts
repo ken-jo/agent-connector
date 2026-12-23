@@ -4,7 +4,7 @@ import { capturePrivateInput, validPrivateInput, type MaskedPrompt, type Private
 import { VaultError, VaultStore } from "./store.js";
 
 export const inputMessages: Record<PrivateInputStatus, string> = {
-  saved: "Saved locally. Alias sharing is off.",
+  saved: "Saved locally. Agents can find the alias, not the key.",
   cancelled: "Cancelled.",
   unavailable: "OS key store unavailable.",
   duplicate: "Alias already exists. Choose a different alias.",

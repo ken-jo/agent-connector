@@ -24,8 +24,10 @@ afterEach(() => { agent.close(); store.protection.close(); rmSync(root, { recurs
 const call = async (name: string, args: Row) => await agent.tools().find(tool => tool.name === name)!.run(args) as Row;
 const status = (requestId: string) => call("vault_request_status", { requestId });
 
+const save = (alias: string) => call("vault_request_save", { alias, provider: "generic", prefill: { kind: "api-key" } });
+
 it("tells the model what a request waits for and for how long", async () => {
-  const request = await call("vault_request_share", { alias: "Example" });
+  const request = await call("vault_request_program", { alias: "Example", program: "node" });
   expect(request).toEqual({ requestId: expect.any(String), state: "pending", waitingFor: "unlock",
     expiresAt: clock + 300_000, expiresInSeconds: 300 });
   // The locked screen counts down to the same moment.
@@ -34,22 +36,19 @@ it("tells the model what a request waits for and for how long", async () => {
   await store.protection.unlock();
   expect(await status(request.requestId)).toEqual({ state: "pending", waitingFor: "review", expiresAt: request.expiresAt, expiresInSeconds: 239 });
 
-  const [pending] = agent.pending() as Row[];
-  agent.share({ requestId: pending!.id, id: pending!.itemId, revision: pending!.updatedAt, duration: "once" });
-  expect(await status(request.requestId)).toMatchObject({ state: "shared", itemId: request.requestId, expiresInSeconds: 239 });
-  const access = await call("vault_request_api", { itemId: request.requestId, url: "https://api.example.test/a" });
-  // The follow-up keeps the original deadline.
-  expect(access).toMatchObject({ waitingFor: "review", expiresAt: request.expiresAt, expiresInSeconds: 239 });
+  const access = await call("vault_request_api", { itemId: store.list()[0]!.id, url: "https://api.example.test/a" });
   agent.decide(access.requestId, true);
-  expect(await status(access.requestId)).toEqual({ state: "approved", expiresAt: request.expiresAt, expiresInSeconds: 239 });
+  clock += 1_000;
+  expect(await status(access.requestId)).toEqual({ state: "approved", expiresAt: access.expiresAt, expiresInSeconds: 299,
+    locksInSeconds: expect.any(Number) });
 });
 
 it("distinguishes denied, expired and locked requests", async () => {
   await store.protection.unlock();
-  const [denied, expired] = [await call("vault_request_share", { alias: "a" }), await call("vault_request_share", { alias: "b" })];
+  const [denied, expired] = [await save("a"), await save("b")];
   agent.decide(denied!.requestId, false);
   clock += 299_000;
-  const locked = await call("vault_request_share", { alias: "c" });
+  const locked = await save("c");
   clock += 1_000;
   expect(await status(denied!.requestId)).toEqual({ state: "denied" });
   expect(await status(expired!.requestId)).toEqual({ state: "expired" });
@@ -63,22 +62,11 @@ it("distinguishes denied, expired and locked requests", async () => {
   await expect(status("unknown")).rejects.toThrow("Request not found");
 });
 
-it("does not call a lasting session share expired", async () => {
-  await store.protection.unlock();
-  const request = await call("vault_request_share", { alias: "Example" });
-  const [pending] = agent.pending() as Row[];
-  agent.share({ requestId: pending!.id, id: pending!.itemId, revision: pending!.updatedAt, duration: "session" });
-  clock += 300_000;
-  const shared = await status(request.requestId);
-  expect(shared).toMatchObject({ state: "shared", duration: "session" });
-  expect(shared).not.toHaveProperty("expiresAt");
-});
-
 it("warns when the automatic lock comes before the request expires", async () => {
   store.lockAll();
   await store.protection.unlock();
   clock += 120_000;
-  const request = await call("vault_request_share", { alias: "Example" });
+  const request = await save("Example");
   expect(request.expiresInSeconds).toBe(300);
   expect(request.locksInSeconds).toBeGreaterThan(170);
   expect(request.locksInSeconds).toBeLessThanOrEqual(180);
