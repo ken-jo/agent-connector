@@ -88,3 +88,5 @@ jobs:
           npm run test:single -- tests/vault tests/local
           npm ci --prefix site
           node --test tests/vault/ui.browser.mjs
+          npm run build:vault
+          xvfb-run -a node --test tests/vault/tabs.browser.mjs

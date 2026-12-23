@@ -217,6 +217,9 @@ export async function runApi(api: ApiAccess, call: ApiCall, key: string, send: t
 
 export const apiHost = (api: ApiAccess) => new URL(api.url).host;
 
+/** The approved address as shown in the activity log. */
+export const describeScope = (api: ApiAccess) => "GET under " + api.url.slice("https://".length);
+
 /** For the activity log: where and what, without values that may be private. */
 export function describeCall({ method, url }: Pick<ApiCall, "method" | "url">) {
   const { host, pathname, search } = new URL(url);

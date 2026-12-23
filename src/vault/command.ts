@@ -6,17 +6,20 @@ import { terminalPrompt } from "../sdk/private-input.js";
 import { checkDevice, deviceMethod } from "./device-auth.js";
 import { VaultStore } from "./store.js";
 import { inputMessages, saveFromPrompt } from "./terminal.js";
+import { runCommand, useLauncher } from "./run.js";
 import { runVaultTui } from "./companion.js";
 
 interface Output {
   print(line: string): void;
   fail(message: string, code?: number): number;
   version?: string;
+  standalone?: boolean;
 }
 
 /** Both distributions enter through this boundary. No Manager code is loaded. */
-export async function runVault(argv: string[], { print, fail, version }: Output) {
+export async function runVault(argv: string[], { print, fail, version, standalone }: Output) {
   const [command, ...args] = argv;
+  if (command === "run") return runCommand(args, fail);
   if (command === "add") {
     if (args.length < 1 || args.length > 2) return fail("Use add <public-alias> [generic|brave-search]");
     if (!process.stdin.isTTY || !process.stderr.isTTY) return fail("Open an interactive terminal to enter a key.");
@@ -50,6 +53,8 @@ export async function runVault(argv: string[], { print, fail, version }: Output)
   if (command && command !== "--no-open" && command !== "mcp") {
     return fail("Unknown Vault command. Use --help for available commands.");
   }
+  if (standalone) useLauncher("agent-vault");
+  else useLauncher("agent-connector", " vault");
   const app = await startLocalHttp({
     mode: command === "mcp" ? "vault-mcp" : "vault",
     open: canOpenBrowser() ? openBrowser : undefined,

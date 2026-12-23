@@ -7,6 +7,8 @@ const help = `Agent Vault · local credentials for agent actions
   agent-vault [--no-open]       Open the private local UI
   agent-vault add <alias> [generic|brave-search]
                                 Enter a key in a masked prompt
+  agent-vault run --env NAME=alias -- <command>
+                                Run a command with a saved key in NAME
   agent-vault tui               Receive private input requests
   agent-vault mcp               Run the dedicated stdio MCP server
   agent-vault config            Print the local MCP registration
@@ -41,7 +43,7 @@ export async function main(argv: string[]) {
         }
       }
     }
-    return await runVault(argv, { print, fail, version });
+    return await runVault(argv, { print, fail, version, standalone: true });
   } catch {
     // Never include a URL, input, provider error, file contents or stack in the transcript.
     return fail("Vault could not complete the operation. Check local storage and run agent-vault doctor.", 1);

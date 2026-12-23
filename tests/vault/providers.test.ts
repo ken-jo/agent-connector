@@ -38,17 +38,15 @@ async function call(name: string, args: Record<string, unknown>, signal = new Ab
 
 async function request() {
   const item = store.create("Search", "brave-search", fixture);
-  store.grant(item.id, agent.caller);
   const { requestId } = await call("vault_request_access", { itemId: item.id, query: "approved query" }) as { requestId: string };
   return { requestId };
 }
 
-it("keeps storage-only items non-executable even when their alias is shared", async () => {
+it("keeps storage-only items non-executable", async () => {
   expect(providerIds).toEqual(["generic", "brave-search"]);
   expect(operationFor("generic")).toBeUndefined();
   expect(isProvider("toString")).toBe(false);
   const item = store.create("Archive", "generic", fixture);
-  store.grant(item.id, agent.caller);
   await expect(call("vault_request_access", { itemId: item.id, query: "sample" })).rejects.toThrow("not-available");
   expect(agent.pending()).toEqual([]);
   expect(lookup).not.toHaveBeenCalled();

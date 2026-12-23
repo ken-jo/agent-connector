@@ -9,17 +9,14 @@ const fields = $("fields");
 const submit = $("submit");
 const editor = $("editor");
 const search = $("search");
-let visibility = "all";
 const sort = $("sort");
 const views = {
-  keys: ["Credentials", "Store credentials on this computer and choose which sessions can find their aliases."],
-  authenticator: ["Authenticator", "Generate verification codes on this device. Share only an alias with an agent."],
-  approvals: ["Approvals", "Review requests to save credentials, share aliases or allow an action."],
-  activity: ["Activity", "Review local key changes, sharing decisions and action results."],
+  keys: ["Credentials", "Store credentials on this computer and choose which programs can use them."],
+  authenticator: ["Authenticator", "Generate verification codes on this device. Agents see only an alias."],
+  approvals: ["Approvals", "Review requests to save or use a credential."],
+  activity: ["Activity", "Review local key changes, your decisions and what agents used."],
 };
 const services = { totp: "Authenticator", generic: "Any service", "brave-search": "Brave Search" };
-const tasks = { "ssh-disk": "Check root disk usage", "ssh-service": "Check service status",
-  "db-check": "Check database connection", "db-count": "Count rows", "db-nulls": "Count missing values" };
 const backends = {
   keychain: "macOS Keychain",
   "secret-service": "Linux Secret Service",
@@ -37,9 +34,9 @@ const errors = new Map(Object.entries({
   "invalid-credential": "Check the connection fields and credential format. Use a bare host or a sign-in URL without embedded credentials, query or fragment.",
   "invalid-details": "Check the date and labels. Separate tags and scopes with commas. Spaces within labels are not supported.",
   "invalid-input": "Check the alias and service, then try again.",
-  "invalid-operation": "Check the SSH fingerprint or database engine. Remote databases require verified TLS.",
+  "invalid-programs": "Use program names without paths or arguments, separated by commas. Up to 12.",
   "access-changed": "Access has changed. Start a new request.",
-  "not-available": "This key or its grant has changed. Start a new request.",
+  "not-available": "This key has changed. Start a new request.",
   "invalid-item": "Enter a short, unique alias and choose a service.",
   "invalid-value": "Use a nonempty, single-line key. Keep the key out of its alias, labels and API address.",
   "duplicate-alias": "This alias already exists. Choose a different name or replace the existing key.",
@@ -54,6 +51,7 @@ const errors = new Map(Object.entries({
   "invalid-session": "This window has no active session. Reopen Vault from the app or your agent.",
   "invalid-launch": "This private link has expired. Reopen Vault from the app or your agent.",
   "launch-reused": "This private link was opened more than once, so its session has ended. Reopen Vault from the app or your agent. If you opened it only once, another program on this computer may have read the link.",
+  "replaced": "Vault continued in a newer tab. You can close this one.",
 }));
 
 let state;
@@ -72,7 +70,7 @@ let lockError = "";
 let ended = false;
 let retrying = false;
 let attempts = 0;
-const endings = new Set(["invalid-session", "invalid-launch", "launch-reused"]);
+const endings = new Set(["invalid-session", "invalid-launch", "launch-reused", "replaced"]);
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -130,9 +128,7 @@ function renderKeys() {
   if (auth && !state.protection.method) return [empty("authenticator", "Device verification required", "Use macOS or Windows Hello to register and show codes.")];
   const term = search.value.normalize("NFKC").trim().toLowerCase();
   const filtered = items.filter(item => {
-    const kind = item.grants.length ? "shared" : "private";
-    return (visibility === "all" || visibility === kind)
-      && [item.alias, item.provider, services[item.provider], kinds[item.details?.kind || "api-key"], item.details?.kind || "", item.api?.url || "", ...item.details?.tags || [], ...item.details?.scopes || []].some(v => v.normalize("NFKC").toLowerCase().includes(term));
+    return [item.alias, item.provider, services[item.provider], kinds[item.details?.kind || "api-key"], item.details?.kind || "", item.api?.url || "", ...item.programs || [], ...item.details?.tags || [], ...item.details?.scopes || []].some(v => v.normalize("NFKC").toLowerCase().includes(term));
   });
   filtered.sort((a, b) => {
     if (sort.value === "expiry") return (a.details?.expiresOn || "~").localeCompare(b.details?.expiresOn || "~");
@@ -147,20 +143,19 @@ function renderKeys() {
   if (!items.length) {
     if (auth) return [empty("authenticator", "Add your first account", "Choose Add account to import a QR image or enter a setup key. Your device verifies you before showing a code.")];
     return [empty("keys", "Keep your first credential here",
-      "Use Add credential for an API key, SSH login, account or database. Only aliases you choose to share appear in agent searches.")];
+      "Use Add credential for an API key, SSH login, account or database. Agents can find the alias, never the secret.")];
   }
   if (!filtered.length) {
-    if (auth) return [empty("authenticator", "No matching accounts", "Try another alias or visibility filter.")];
-    return [empty("keys", "No matching credentials", "Try another alias, service or visibility filter.")];
+    if (auth) return [empty("authenticator", "No matching accounts", "Try another alias.")];
+    return [empty("keys", "No matching credentials", "Try another alias or service.")];
   }
   return filtered.map(item => {
-    const count = item.grants.length;
     const manageKey = button("Manage", () => manage(item));
     manageKey.setAttribute("aria-label", "Manage " + item.alias);
-    const shared = state.caller && item.grants.includes(state.caller);
     const info = identity(item.alias, item.provider);
     const details = item.details;
     if (item.api) info.lastChild.append(node("small", "Sends to " + item.api.url.slice(8)));
+    if (state.reads?.includes(item.id)) info.lastChild.append(node("small", "GET allowed for this session"));
     if (details) {
       const labels = [kinds[details.kind], ...details.tags];
       info.lastChild.append(node("small", labels.join(" · ")));
@@ -172,12 +167,13 @@ function renderKeys() {
     const controls = group("cluster", manageKey);
     if (auth) controls.prepend(button("Show code", () => reviewCode(item), "primary"));
     return group("item", info,
-      group("", node("span", count ? "Discoverable" : "Private", count ? "tag ok" : "tag"),
-        node("small", shared ? "Includes this session" : count ? count + (count === 1 ? " session" : " sessions") : "Only you")),
+      auth ? group("", node("small", "Codes stay on this device")) : group("", node("small", "Only for"), node("span", onlyFor(item)),
+        ...(state.open?.[item.id] ? [node("small", state.open[item.id] === "session" ? "Open for this session" : state.protection.method ? "Open until lock" : "Open for this session")] : [])),
       group("when", node("small", "Updated"), node("span", date(item.updatedAt))),
       controls);
   });
 }
+const onlyFor = item => item.programs?.join(", ") || "Any program";
 function deadline(req) {
   const label = node("span", "", "deadline");
   label.dataset.until = String(req.expiresAt);
@@ -225,8 +221,8 @@ function renderRequests() {
   return state.requests.map(req => {
     const save = req.kind === "save";
     return group("item request",
-      group("", node("h3", (req.kind === "share" ? "Share alias" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : tasks[req.task?.action] || (req.http && req.http.method + " request") || req.operation?.label || "Web search") + " · " + req.alias),
-        node("small", (services[req.provider] || "Unavailable") + " · " + req.caller)), deadline(req),
+      group("", node("h3", (req.run ? "Use" : req.program ? "Let " + req.program + " use" : save ? "Add " + (kinds[req.prefill?.kind] || "credential") : req.kind === "authentication" ? "Show verification code" : (req.http && req.http.method + " request") || req.operation?.label || "Web search") + " · " + req.alias),
+        node("small", (req.run ? req.run.program : services[req.provider] || "Unavailable") + " · " + req.caller)), deadline(req),
       button("Review", () => review(req)));
   });
 }
@@ -238,14 +234,17 @@ function renderActivity() {
   const aliases = new Map(state.items.map(item => [item.id, item.alias]));
   const labels = {
     "code-shown": "Verification code shown", updated: "Details changed", created: "Credential added", rotated: "Credential replaced", deleted: "Credential deleted",
-    "shared-once": "Alias shared once", granted: "Alias shared for session", revoked: "Alias hidden", approved: "Approved once",
+    "shared-once": "Alias shared once", granted: "Allowed for a session", revoked: "Session access ended", approved: "Approved once",
     denied: "Request denied", expired: "Request expired", success: "Action completed", failed: "Action failed",
   };
+  // Work that ran without its own review.
+  const sessionLabels = { approved: "GET allowed for session", success: "Completed under session allowance",
+    failed: "Failed under session allowance", revoked: "Session GET stopped", expired: "Session GET not used" };
   const term = search.value.trim().toLowerCase();
   const rows = [];
   for (const entry of state.activity) {
     if (activityItem && activityItem.id !== entry.id) continue;
-    const label = labels[entry.action] || entry.action;
+    const label = (entry.via && sessionLabels[entry.action]) || labels[entry.action] || entry.action;
     const alias = aliases.get(entry.id) || (entry.id ? "Removed credential" : "Request");
     if (![label, alias, entry.caller, entry.detail || ""].some(v => v.toLowerCase().includes(term))) continue;
     rows.push(group("item activity",
@@ -255,23 +254,11 @@ function renderActivity() {
   $("results").textContent = rows.length + " of " + state.activity.length + " events";
   return rows.length ? rows : [empty("activity", "No matching events", "Try another search.")];
 }
-const visibilityButtons = new Map();
-for (const [id, text] of [["all", "All credentials"], ["private", "Private"], ["shared", "Discoverable"]]) {
-  const control = button("", () => {
-    visibility = id;
-    search.value = "";
-    render();
-  });
-  control.append(node("span", text), node("strong"));
-  visibilityButtons.set(id, control);
-  $("summary").append(control);
-}
 function render() {
   if (!state) return;
   const name = tab();
   if (name !== previousView) {
     search.value = "";
-    visibility = "all";
     if (name !== "activity") activityItem = undefined;
   }
   document.title = views[name][0] + " · Agent Vault";
@@ -283,20 +270,11 @@ function render() {
   const visibleItems = state.items.filter(item => (item.provider === "totp") === auth);
   $("add-account").hidden = !auth || !state.protection.method;
   $("add-account").disabled = !state.status.available;
-  $("summary").hidden = (!auth && name !== "keys") || !visibleItems.length;
-  const shared = visibleItems.filter(item => item.grants.length).length;
-  const counts = { all: visibleItems.length, private: visibleItems.length - shared, shared };
-  visibilityButtons.get("all").firstChild.textContent = auth ? "All accounts" : "All credentials";
-  for (const [id, control] of visibilityButtons) {
-    control.setAttribute("aria-pressed", String(visibility === id));
-    control.lastChild.textContent = counts[id];
-  }
   const context = $("context");
   context.hidden = !state.caller && name !== "approvals";
   context.replaceChildren();
   if (state.caller) {
     context.append(node("strong", "MCP session"), node("code", state.caller));
-    if (name === "keys") context.append(node("span", "Already saved a credential in another host? Share its alias here without entering it again."));
     if (name !== "approvals" && state.requests.length) {
       const review = node("a", "Review requests (" + state.requests.length + ") →");
       review.href = "#approvals";
@@ -308,7 +286,7 @@ function render() {
   const showKeys = name === "keys" && visibleItems.length > 0;
   sort.hidden = !showKeys;
   $("results").hidden = name === "approvals" || ((name === "keys" || auth) && !visibleItems.length) || (name === "activity" && !state.activity.length);
-  $("reset").hidden = name === "approvals" || (!activityItem && !search.value && visibility === "all" && (name !== "keys" || sort.value === "recent"));
+  $("reset").hidden = name === "approvals" || (!activityItem && !search.value && (name !== "keys" || sort.value === "recent"));
   previousView = name;
   document.querySelectorAll("nav a").forEach(a => {
     if (a.hash === "#" + name) a.setAttribute("aria-current", "page");
@@ -395,7 +373,6 @@ function clearWorkspace() {
     "title", "form-error", "updated", "storage", "interval", "problem"]) {
     $(id).replaceChildren();
   }
-  for (const control of visibilityButtons.values()) control.lastChild.textContent = "";
 }
 
 // Separate from the automatic lock: an agent's request ends at its own time,
@@ -426,6 +403,9 @@ function showLock(data) {
     data.protection.minutes + (data.protection.minutes === 1 ? " minute." : " minutes.") +
     " This also lets you show one verification code in this tab within 60 seconds.";
   $("return-manager").hidden = !data.manager;
+  $("still-open").hidden = !data.open;
+  if (data.open) $("still-open").firstChild.textContent = data.open + (data.open === 1 ? " credential stays" : " credentials stay") +
+    " open for this agent session. The rest are locked. ";
   $("locked").hidden = false;
   if (first) {
     $("unlock-error").hidden = true;
@@ -491,7 +471,7 @@ async function protect(verb, body = {}) {
   }
 }
 $("unlock").onclick = () => protect("unlock");
-$("lock").onclick = () => protect("lock");
+$("lock").onclick = $("lock-rest").onclick = () => protect("lock");
 $("retry").onclick = () => {
   retrying = true;
   $("retry").disabled = true;
@@ -512,16 +492,22 @@ $("interval").onclick = () => {
   ]);
 };
 
+// Forms with a secret field wait for a click, so typing meant for another
+// window cannot land in them.
+const opensItself = req => !!(req.run || req.program || req.http);
 async function refresh() {
   if (loading || busy || suspended || ended) return;
   const before = revision;
   loading = true;
+  let arrived = false;
   try {
     const response = await localFetch("/api/vault", { cache: "no-store", signal: AbortSignal.timeout(10000) });
     const data = await response.json();
     if (before !== revision) return;
     if (!response.ok) return showUnavailable(data.error);
     if (data.protection.locked || (data.protection.expiresAt && data.protection.expiresAt <= Date.now())) return showLock(data);
+    arrived = incoming;
+    incoming = false;
     const returning = !$("locked").hidden || !$("unavailable").hidden;
     $("unavailable").hidden = true;
     $("locked").hidden = true;
@@ -549,9 +535,10 @@ async function refresh() {
       : storage() + " is unavailable. Unlock or enable it, then refresh to add or use a credential.");
     $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
     if (changed) render();
-    if (firstLoad && tab() === "approvals" && data.requests.length === 1 && (data.requests[0].kind === "share" || data.requests[0].task || data.requests[0].http)) {
+    if ((firstLoad || arrived) && !dialog.open && tab() === "approvals" && data.requests.length === 1 && opensItself(data.requests[0])) {
       review(data.requests[0]);
-    } else if (returning) $("main").focus();
+    } else if (arrived && data.requests.length) notify("A new agent request is waiting.");
+    else if (returning) $("main").focus();
   } catch {
     if (before !== revision) return;
     showUnavailable();
@@ -585,6 +572,7 @@ async function change(op, body, message) {
     pendingId = undefined;
     dialog.close();
     notify(message);
+    if (body.requestId) finish();
   } catch {
     if (before !== revision) return;
     $("form-error").textContent = error;
@@ -703,7 +691,7 @@ function apiFields(data) {
   auth.onchange = () => { name.value = prefix.value = ""; update(); };
   update();
   box.append(labeled("API address · optional", url,
-    "Agents can request calls under this HTTPS address only. You review each one. Leave empty to only store the key."), options);
+    "Agents can request calls under this HTTPS address only. You review them. Leave empty to only store the key."), options);
   return { box, clear() { url.value = ""; update(); }, read() {
     if (!url.value.trim()) return null;
     const mode = auth.value;
@@ -712,6 +700,16 @@ function apiFields(data) {
       ...(mode === "header" && prefix.value.trim() ? { prefix: prefix.value.trim() } : {}) };
   } };
 }
+const programList = field => [...new Set(field.value.split(",").map(v => v.trim()).filter(Boolean))];
+function programInput(programs) {
+  const field = entry("text", programs?.join(", "), 800);
+  field.placeholder = "psql";
+  field.pattern = "\\s*[A-Za-z0-9_][A-Za-z0-9._+\\-]*(\\s*,\\s*[A-Za-z0-9_][A-Za-z0-9._+\\-]*)*\\s*,?\\s*";
+  field.title = "Program names without paths or arguments";
+  return field;
+}
+const programField = field => labeled("Only for program · optional", field,
+  "Agent sessions you allow can use this credential with these programs, such as psql. Vault refuses all others. Separate several with commas. Leave empty to allow any program.");
 function editDetails(item) {
   const details = keyDetails(item.details, true);
   const kind = item.details?.kind || "api-key";
@@ -721,8 +719,10 @@ function editDetails(item) {
   const controls = loginKind(kind) ? [] : [labeled("Credential type", select)];
   const api = item.provider === "generic" && !loginKind(kind) ? apiFields(item.api) : null;
   if (api) controls.push(api.box);
+  const programs = programInput(item.programs);
+  controls.push(programField(programs));
   openDialog("Edit details", "Save details", () =>
-    change("details", { id: item.id, revision: item.updatedAt, details: details.read(loginKind(kind) ? kind : select.value), api: api?.read() }, "Details updated."),
+    change("details", { id: item.id, revision: item.updatedAt, details: details.read(loginKind(kind) ? kind : select.value), api: api?.read(), programs: programList(programs) }, "Details updated."),
     [pairs({ Alias: item.alias, Service: services[item.provider] }), ...controls, details.section]);
 }
 
@@ -763,9 +763,8 @@ function credentialFields(kind, draft) {
     pin.required = false;
     pin.placeholder = "SHA256:…";
     pin.pattern = "SHA256:[A-Za-z0-9+\\/]{43}";
-    box.append(node("small", "Use a fingerprint from your server administrator. If blank, enter it when approving a task."));
+    box.append(node("small", "For your own reference. Compare it when your SSH program asks to trust the server."));
   }
-  if (kind === "database") box.append(node("small", "Read-only checks support PostgreSQL, MySQL and MariaDB. Other engines are storage only."));
   const ssh = kind === "ssh-key";
   const secret = entry("password", "", loginKind(kind) ? 2048 : 8192);
   secret.className = "key-entry";
@@ -800,7 +799,8 @@ function credentialFields(kind, draft) {
   } else {
     box.append(labeled(loginKind(kind) ? "Password" : kinds[kind], secret));
   }
-  box.append(node("small", "Saved in " + storage() + ". Agents cannot read these fields."));
+  box.append(node("small", "Saved in " + storage() + ". Agents never see these fields. " +
+    (ssh ? "Programs you allow receive the private key." : "Programs you allow receive the " + (loginKind(kind) ? "password." : "key."))));
   return { box, read() {
     const connection = Object.fromEntries(Object.entries(connections).map(([k, el]) => [k, k === "port" ? Number(el.value) : el.value.trim()]));
     if (!connection.fingerprint) delete connection.fingerprint;
@@ -835,7 +835,7 @@ function keyDialog(item, request, profile = {}) {
   provider.onchange = showApi;
   showApi();
   if (item) {
-    content.push(pairs({ Alias: item.alias, Type: kinds[type.value] }), node("small", "Replaces the stored credential. Alias sharing stays the same."));
+    content.push(pairs({ Alias: item.alias, Type: kinds[type.value] }), node("small", "Replaces the stored credential. Sessions you allowed must ask again."));
   } else {
     if (request) {
       content.push(pairs({ Session: request.caller, Service: services[request.provider] }));
@@ -854,18 +854,22 @@ function keyDialog(item, request, profile = {}) {
     showApi();
     $("form-error").hidden = true;
   };
-  content.push(input.box, api.box, details.section);
-  if (request) content.push(node("small", "Saving stays private. The agent must request sharing separately."));
+  const programs = programInput(draft.programs);
+  content.push(input.box, api.box);
+  if (!item) content.push(programField(programs));
+  content.push(details.section);
+  if (request) content.push(node("small", "Saving also lets this session use the credential" + (state.protection.method ? " until Vault locks." : " until it ends.")));
   const save = () => {
     const value = input.read();
     const annotations = details.read(type.value);
     if (item) return change("rotate", { id: item.id, revision: item.updatedAt, value, details: annotations }, "Credential replaced.");
     const body = { alias: alias.value.trim(), provider: request ? request.provider : provider.value, value, details: annotations };
     if (!api.box.hidden) body.api = api.read();
+    body.programs = programList(programs);
     if (request) body.requestId = request.id;
-    return change("create", body, "Credential saved privately.");
+    return change("create", body, request ? "Credential saved. This session can use it." : "Credential saved privately.");
   };
-  openDialog(item ? "Replace credential" : "Add credential", item ? "Replace credential" : "Save privately", save, content, { requestId: request?.id, aside: request && denyButton(request) });
+  openDialog(item ? "Replace credential" : "Add credential", item ? "Replace credential" : request ? "Save credential" : "Save privately", save, content, { requestId: request?.id, aside: request && denyButton(request) });
 }
 async function viewConnection(item) {
   const before = revision;
@@ -1073,14 +1077,14 @@ async function reveal(item, request) {
 
 function reviewCode(item, request) {
   const active = item && state.status.available && state.protection.method && item.provider === "totp" &&
-    (!request || (request.available && request.caller === state.caller && (request.duration === "once" || item.grants.includes(state.caller))));
+    (!request || (request.available && request.caller === state.caller));
   const recent = firstDisplay && Date.now() < firstDisplay.until;
   const hint = node("p", recent ? "You just unlocked Vault. Show codes for up to 90 seconds without another device check."
     : "Verify on your device to show codes for up to 90 seconds.");
   hint.id = "display-hint";
   const content = [
     pairs({ Account: item?.alias || request?.alias, ...(request ? { Session: request.caller } : {}) }),
-    active ? hint : node("p", "This account is unavailable. Check the device and alias permissions."),
+    active ? hint : node("p", "This account is unavailable. Check the device and the account."),
     node("small", "Only continue if you started this sign-in. Enter the code directly in the trusted app or website."),
   ];
   openDialog(request ? "Review sign-in request" : "Show verification code?", recent ? "Show code" : "Verify and show",
@@ -1094,99 +1098,92 @@ function manage(item) {
   const remove = () => openDialog(auth ? "Delete account?" : "Delete credential?", auth ? "Delete account" : "Delete credential", () =>
     change("delete", { id }, "Credential deleted."), [
       pairs({ Alias: item.alias, Service: services[item.provider] }),
-      node("p", auth ? "Confirm you have another way to sign in first. This removes the local setup key and does not disable two-factor authentication at the service." : "This removes the local credential and its visibility grants. It cannot be undone. The credential remains active at the provider."),
+      node("p", auth ? "Confirm you have another way to sign in first. This removes the local setup key and does not disable two-factor authentication at the service." : "This removes the local credential. Sessions can no longer use it. It cannot be undone. The credential remains active at the provider."),
     ], { danger: true });
   const history = button("View activity", () => {
     dialog.close();
     activityItem = { id, alias: item.alias };
-    location.hash = "activity";
-    render();
+    go("activity");
     search.focus();
   });
   const replace = auth ? button("Replace setup key", () => accountDialog(item)) : loginKind(item.details?.kind) ? button("View connection", () => viewConnection(item)) : button("Replace credential", () => keyDialog(item));
   const del = button(auth ? "Delete account" : "Delete credential", remove, "danger");
   replace.disabled = del.disabled = !state.status.available;
+  const reading = state.reads?.includes(id);
   const content = [
     pairs({ Alias: item.alias, Service: services[item.provider], Updated: date(item.updatedAt),
       "Last use": last ? date(last.at) : "No recent record" }),
     ...(auth ? [node("small", "Only you can see verification codes. Keep backup codes from your service in a safe place.")]
       : [pairs({ Type: kinds[item.details?.kind || "api-key"], "Block from": item.details?.expiresOn || "No expiry set",
         ...(item.provider === "generic" && !loginKind(item.details?.kind) ? { "API address": item.api?.url || "Not set. Storage only" } : {}),
-        Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" })]),
+        "Only for": onlyFor(item), Tags: item.details?.tags.join(", ") || "—", Scopes: item.details?.scopes.join(", ") || "—" })]),
     group("actions", ...(auth ? [] : [button("Edit details", () => editDetails(item))]), replace, history),
-    node("h3", "Alias visibility · " + (grants.length ? grants.length + (grants.length === 1 ? " session" : " sessions") : "Private")),
-    node("p", "Shared sessions can find this alias and service until Vault locks, the session ends or you revoke visibility. Actions require separate approval."),
+    ...(reading ? [node("h3", "Session allowance"), group("line",
+      node("span", "This session can send GET requests under " + item.api.url + " without a review."),
+      button("Stop", () => change("stop-reads", { id }, "GET requests need your review again.")))] : []),
   ];
-  for (const caller of grants) {
-    content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
-      change("revoke", { id, caller }, "This session can no longer find the alias."))));
+  if (!auth) {
+    content.push(node("h3", "Agent sessions"), node("p", !grants.length ? "No session can use this now. The first use asks you."
+      : (state.open?.[id] === "session" ? "This session can use it until it ends, even after the automatic lock."
+        : state.open?.[id] && state.protection.method ? "This session can use it until Vault locks." : "These sessions can use it until they end or you revoke them.") + " Later commands do not ask again."));
+    for (const caller of grants) {
+      content.push(group("line", node("span", caller, "caller"), button("Revoke", () =>
+        change("revoke", { id, caller }, "This session can no longer use the credential."))));
+    }
   }
-  content.push(node("small", "To share this alias, ask the agent to request it by name."));
   openDialog(auth ? "Manage account" : "Manage credential", "", null, content, { cancel: "Done", aside: del });
 }
 function denyButton(req) {
   return button("Deny request", () => change("deny", { requestId: req.id }, "Request denied."), "danger");
 }
-function reviewShare(req) {
-  const active = req.available && req.caller === state.caller && req.itemId && req.updatedAt;
-  const allow = duration => change("share", {
-    requestId: req.id, id: req.itemId, revision: req.updatedAt, duration,
-  }, duration === "once" ? "Shared once. The alias stays private." : "Shared until lock, revocation or session end.");
-  const api = state.items.find(item => item.id === req.itemId)?.api;
-  const content = [pairs({ Alias: req.alias, Service: services[req.provider] || "Unavailable",
-    ...(api ? { "API address": api.url } : {}), Session: req.caller })];
+// The first use of a credential in a session. Later commands do not ask.
+function reviewRun(req) {
+  const item = state.items.find(entry => entry.id === req.itemId);
+  const active = item && state.status.available && req.available && req.caller === state.caller;
+  const allow = scope => change("allow", { requestId: req.id, revision: req.updatedAt, ...(scope ? { scope } : {}) },
+    scope ? "Open until this session ends." : "Open until Vault locks.");
+  const locks = !!state.protection.method;
+  const content = [pairs({ Alias: req.alias, ...(item ? { "Only for": onlyFor(item) } : {}), Session: req.caller, Program: req.run.path }),
+    node("h3", "First command"), node("pre", req.run.command, "request-note")];
   if (active) {
-    content.push(node("p", "Only the alias, service, any API address and a reference are shared. Secrets and connection details stay private."),
-      node("p", "Allow once permits one supported follow-up request before expiry. Actions and verification codes still require your review."),
-      node("small", "To let this session find the alias until Vault locks, you revoke access or the session ends, open the arrow beside Allow once."));
-  } else {
-    content.push(node("p", "No eligible match. Check the alias, expiry or existing sharing permissions.", "warning"));
-  }
-  openDialog("Share this alias?", "Allow once", active ? () => allow("once") : null, content, { requestId: req.id,
-    aside: denyButton(req), more: active && { label: "Allow for this session", action: () => allow("session") } });
+    content.push(node("p", "Later commands in this session do not ask again. Only this credential opens."));
+    if (!item.programs) content.push(node("p", "Any program this session runs can use it. Set one in Manage → Edit details.", "warning"));
+    content.push(node("small", locks ? "To keep it open after the automatic lock, until the session ends, open the arrow. Lock all closes it at any time."
+      : "It stays open until the session ends or you revoke it in Manage."));
+  } else content.push(node("p", "This credential cannot be used by this program. Check the alias, expiry and allowed programs.", "warning"));
+  openDialog("Let this session use " + req.alias + "?", locks ? "Allow until Vault locks" : "Allow for this session",
+    active ? () => allow(locks ? undefined : "session") : null, content, { requestId: req.id, aside: denyButton(req),
+      more: active && locks && { label: "Allow for this session", action: () => allow("session") } });
 }
-async function reviewRemote(req) {
-  const title = tasks[req.task.action];
-  const before = revision;
-  const content = [pairs({ Alias: req.alias, Session: req.caller })];
-  const options = { requestId: req.id, aside: denyButton(req) };
-  openDialog(title, "", null, [...content, node("p", "Checking saved destination…")], options);
-  const current = () => dialog.open && pendingId === req.id && state && before === revision;
-  try {
-    if (!req.available || req.caller !== state.caller) throw new Error();
-    const response = await localFetch("/api/vault/review-action", {
-      method: "POST", body: JSON.stringify({ requestId: req.id }), signal: AbortSignal.timeout(10000),
-    });
-    const { plan } = await response.json();
-    if (!current()) return;
-    if (response.status === 423) return showLock(state);
-    if (!response.ok || !plan || !state.requests.some(r => r.id === req.id && r.available)) throw new Error();
-    const ssh = plan.protocol === "ssh";
-    content.push(pairs({ Protocol: ssh ? "SSH" : plan.engine, Host: plan.host, Port: plan.port, Username: plan.username,
-      ...(ssh ? {} : { Database: plan.database }) }), node("h3", ssh ? "Exact command" : "Exact SQL"),
-      node("pre", plan.command, "request-note"), node("p", "One connection. Only the requested status or numbers return to the agent."));
-    let pin, local;
-    if (ssh && plan.fingerprint) content.push(pairs({ "Host fingerprint": plan.fingerprint }));
-    else if (ssh) {
-      pin = entry("text", "", 50);
-      pin.required = true;
-      pin.pattern = "SHA256:[A-Za-z0-9+\\/]{43}";
-      pin.placeholder = "SHA256:…";
-      content.push(labeled("Trusted SSH host fingerprint", pin, "Verify with your server administrator. Used only for this connection."));
-    } else if (plan.local) {
-      local = entry("checkbox");
-      const label = node("label", null, "check");
-      label.append(local, node("span", "Allow this loopback connection without TLS. Leave unchecked to require verified TLS."));
-      content.push(label);
-    } else content.push(node("small", "Verified TLS required. No unencrypted fallback."));
-    openDialog(title, "Allow once", () => change("approve", {
-      requestId: req.id, fingerprint: pin?.value, localPlaintext: local?.checked,
-    }, "Approved one action."), content, { ...options, aside: denyButton(req) });
-  } catch {
-    if (current()) openDialog(title, "", null, [...content,
-      node("p", "Cannot review this target. Check the saved connection, supported engine and access.", "warning")],
-      { ...options, aside: denyButton(req) });
-  }
+// The agent asks and the user edits the list.
+function reviewProgram(req) {
+  const item = state.items.find(entry => entry.id === req.itemId);
+  const active = item && req.available && req.caller === state.caller;
+  const content = [pairs({ Alias: req.alias, Session: req.caller, ...(item ? { "Now only for": onlyFor(item) } : {}), "Agent asks to add": req.program })];
+  let programs;
+  if (active) {
+    programs = programInput([...item.programs || [], req.program].filter((v, i, all) => all.indexOf(v) === i));
+    // Enter alone must never approve a request.
+    programs.onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
+    const effect = node("p");
+    const update = () => {
+      const any = !programList(programs).length;
+      effect.textContent = any ? "Any program will be able to use this credential." : "Every other program stays refused.";
+      effect.className = any ? "warning" : "";
+    };
+    programs.oninput = update;
+    update();
+    content.push(labeled("Only for program", programs, "Separate several with commas. Leave empty to allow any program."), effect);
+    if (/^(?:node|bun|deno|python[\d.]*|ruby|perl|php|env|xargs|(?:ba|z|fi|da|k)?sh|cmd|pwsh|powershell)$/i.test(req.program)) {
+      content.push(node("p", req.program + " runs any script it is given, so this allows much more than one tool.", "warning"));
+    }
+    content.push(node("small", "The list stays until you change it. This session can use the credential without asking again" +
+      (state.open?.[item.id] === "session" || !state.protection.method ? " until it ends." : " until Vault locks.")));
+  } else content.push(node("p", "This credential is unavailable. Check the alias and its expiry.", "warning"));
+  openDialog("Let " + req.program + " use " + req.alias + "?", "Save change", active ? () => change("programs",
+    { requestId: req.id, revision: req.updatedAt, programs: programList(programs) }, "Allowed programs updated.") : null,
+    content, { requestId: req.id, aside: denyButton(req) });
+  $("title").focus({ preventScroll: true });
 }
 function reviewApi(req) {
   const { method, url, headers, body } = req.http;
@@ -1200,24 +1197,27 @@ function reviewApi(req) {
       node("pre", [req.sendsKeyAs, ...Object.entries(headers).map(([k, v]) => k + ": " + v)].join("\n"), "request-note"));
     if (body !== undefined) content.push(node("h3", "Body"), node("pre", body, "request-note"));
     content.push(node("p", "Vault sends this once and adds the key itself. The agent receives the reply with the key removed."));
+    if (req.sessionScope) content.push(node("small", "The arrow beside Allow once can allow every GET with this key under " + req.sessionScope +
+      " for this session. Those run without a review, and some services change data on GET. Activity lists each one. It ends when Vault locks, the session ends, the key or its address changes, or you stop it in Manage."));
   } else {
-    content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
+    content.push(node("p", "The key or this session is unavailable. Check storage and the credential, then review again.", "warning"));
   }
   openDialog(active ? "Allow request to " + host + "?" : "Review request", "Allow once",
     active ? () => change("approve", { requestId: req.id }, "Approved one request to " + host + ".") : null,
-    content, { requestId: req.id, aside: denyButton(req) });
+    content, { requestId: req.id, aside: denyButton(req), more: active && req.sessionScope && { label: "Allow GET for this session",
+      action: () => change("approve", { requestId: req.id, scope: "session" }, "Allowed GET requests to " + host + " for this session.") } });
 }
 function review(req) {
   if (req.kind === "access" && req.http) return reviewApi(req);
-  if (req.kind === "access" && req.task) return reviewRemote(req);
-  if (req.kind === "share") return reviewShare(req);
+  if (req.run) return reviewRun(req);
+  if (req.program) return reviewProgram(req);
   if (req.kind === "authentication") return reviewCode(state.items.find(item => item.id === req.itemId), req);
   if (req.kind === "save" && state.status.available) return keyDialog(null, req);
   const operation = req.operation || (req.provider === "brave-search"
     ? { id: "web-search", destination: "api.search.brave.com" } : null);
   const active = state.status.available && req.kind === "access" && operation?.id === "web-search"
     && operation.destination && req.available !== false && state.caller === req.caller
-    && state.items.some(item => item.id === req.itemId && (req.duration === "once" || item.grants.includes(req.caller)));
+    && state.items.some(item => item.id === req.itemId);
   const content = [pairs({
     Session: req.caller, Alias: req.alias, Service: services[req.provider], Expires: date(req.expiresAt),
   })];
@@ -1226,7 +1226,7 @@ function review(req) {
       node("p", "Vault will send this query and the stored key to " + operation.destination +
         " once. Only search results return to this session."));
   } else {
-    content.push(node("p", "The key or this session is unavailable. Check storage and alias visibility, then review again.", "warning"));
+    content.push(node("p", "The key or this session is unavailable. Check storage and the credential, then review again.", "warning"));
   }
   const service = services[req.provider] || req.provider;
   openDialog(active ? "Allow " + service + "?" : "Review request", "Allow once",
@@ -1260,7 +1260,7 @@ window.addEventListener("pagehide", () => {
   if (state?.protection.method) showLock(state);
   else clearWorkspace();
 });
-window.addEventListener("pageshow", () => { suspended = false; void refresh(); });
+window.addEventListener("pageshow", event => { suspended = false; void refresh(); if (event.persisted) void watch(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) forgetUnlock();
   if (document.hidden && display) { hideDisplay(); dialog.close(); }
@@ -1270,12 +1270,11 @@ $("cancel").onclick = $("close").onclick = () => dialog.close();
 $("add-account").onclick = () => accountDialog();
 $("add").onclick = () => keyDialog();
 $("clear").onclick = () => openDialog("Clear activity?", "Confirm clear", () =>
-  change("clear", {}, "Activity cleared."), [node("p", "This deletes the local activity history. Keys and visibility grants stay in place.")],
+  change("clear", {}, "Activity cleared."), [node("p", "This deletes the local activity history. Keys and session access stay in place.")],
   { danger: true });
 $("refresh").onclick = refresh;
 $("reset").onclick = () => {
   search.value = "";
-  visibility = "all";
   sort.value = "recent";
   activityItem = undefined;
   render();
@@ -1284,6 +1283,78 @@ $("reset").onclick = () => {
 sort.onchange = search.oninput = render;
 setInterval(tick, 1000);
 window.addEventListener("hashchange", render);
+
+// A tab with one history entry can close itself, so views replace the entry.
+function go(name) {
+  history.replaceState(null, "", "#" + name);
+  render();
+}
+document.addEventListener("click", event => {
+  const link = event.target.closest?.('a[href^="#"]:not(.skip)');
+  if (!link) return;
+  event.preventDefault();
+  go(link.hash.slice(1));
+});
+
+// Vault opens a tab for each request it cannot show in a visible one. Such a
+// tab closes when its work is done, unless the user starts to use it.
+let incoming = false;
+let closing;
+const brief = location.hash === "#approvals";
+const stay = () => clearTimeout(closing);
+document.addEventListener("pointerdown", stay, true);
+document.addEventListener("keydown", stay, true);
+function finish() {
+  if (!brief) return;
+  clearTimeout(closing);
+  closing = setTimeout(() => {
+    if (state && !state.requests.length && !dialog.open && !display) window.close();
+  }, 2500);
+}
+/** The open request tells Vault that this tab exists and whether it is in view. */
+async function watch() {
+  const inView = () => document.hidden ? "0" : "1";
+  const report = () => { void localFetch("/api/watch?visible=" + inView(), { method: "POST" }).catch(() => {}); };
+  let known = false;
+  try {
+    const response = await localFetch("/api/watch?visible=" + inView());
+    if (!response.ok || !response.body) return;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!known) { known = true; document.addEventListener("visibilitychange", report); }
+      const lines = (text + value).split("\n");
+      text = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.replaced) {
+          revision++;
+          showUnavailable("replaced");
+          window.close();
+          return;
+        }
+        if (!event.show) continue;
+        stay();
+        incoming = event.show === "approvals";
+        if (!dialog.open && state && tab() !== event.show) go(event.show);
+        else if (!state) history.replaceState(null, "", "#" + event.show);
+        void refresh();
+      }
+    }
+  } catch { /* The connection ended. Check why below. */ }
+  finally { document.removeEventListener("visibilitychange", report); }
+  if (!known || suspended) return;
+  // The agent session is over. Nothing in this tab can work again.
+  await refresh();
+  setTimeout(async () => {
+    await refresh();
+    if (!$("unavailable").hidden) window.close();
+    else if (!suspended) void watch();
+  }, 1500);
+}
 window.addEventListener("focus", refresh);
 void refresh();
+void watch();
 setInterval(() => { if (!document.hidden) void refresh(); }, 2000);

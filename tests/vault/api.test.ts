@@ -37,9 +37,8 @@ afterEach(() => {
 type Args = Record<string, unknown>;
 const call = async (name: string, args: Args) =>
   await agent.tools().find(tool => tool.name === name)!.run(args, { signal: new AbortController().signal }) as Args;
-function shared(api: unknown = github, value = secret) {
+function saved(api: unknown = github, value = secret) {
   const item = store.create("Service", "generic", value, details, api);
-  store.grant(item.id, agent.caller);
   return item.id;
 }
 async function approved(itemId: string, args: Args) {
@@ -104,7 +103,7 @@ describe("requested URL", () => {
 });
 
 it("runs one approved request to any service exactly as reviewed", async () => {
-  const id = shared();
+  const id = saved();
   const { requestId } = await call("vault_request_api", { itemId: id, method: "POST", url: "https://api.example.test/v1/issues?draft=1",
     headers: { Accept: "application/json", "X-Version": "2026-01-01" }, body: '{"title":"Hello"}' });
   const access = { requestId };
@@ -136,7 +135,7 @@ it.each([
   [{ auth: "basic", name: "demo" }, (s: ReturnType<typeof sent>) => s.headers.get("authorization"), "Basic " + Buffer.from("demo:" + secret).toString("base64")],
   [{ auth: "basic" }, (s: ReturnType<typeof sent>) => s.headers.get("authorization"), "Basic " + Buffer.from(secret + ":").toString("base64")],
 ])("sends the key as %j", async (auth, read, expected) => {
-  const id = shared({ url: "https://api.example.test", ...auth });
+  const id = saved({ url: "https://api.example.test", ...auth });
   const access = await approved(id, { url: "https://api.example.test/a?b=c" });
   send.mockResolvedValueOnce(new Response(null, { status: 204 }));
   expect(await call("vault_run_action", access)).toEqual({ status: 204, body: "" });
@@ -145,7 +144,7 @@ it.each([
 });
 
 it("never follows a redirect with the key", async () => {
-  const access = await approved(shared(), { url: "https://api.example.test/v1/a" });
+  const access = await approved(saved(), { url: "https://api.example.test/v1/a" });
   send.mockResolvedValueOnce(new Response("", { status: 302, headers: { location: "https://evil.test/" } }));
   expect(await call("vault_run_action", access)).toMatchObject({ status: 302 });
   expect(send).toHaveBeenCalledOnce();
@@ -153,7 +152,7 @@ it("never follows a redirect with the key", async () => {
 
 describe("responses", () => {
   const run = async (body: BodyInit, init: ResponseInit = {}, api: unknown = github) => {
-    const access = await approved(shared(api), { url: "https://api.example.test/v1/a" });
+    const access = await approved(saved(api), { url: "https://api.example.test/v1/a" });
     send.mockResolvedValueOnce(new Response(body, init));
     return call("vault_run_action", access);
   };
@@ -193,7 +192,7 @@ describe("responses", () => {
       .toEqual({ status: 200, contentType: "image/jpeg", omitted: "binary" });
   });
   it("hides transport errors", async () => {
-    const access = await approved(shared(), { url: "https://api.example.test/v1/a" });
+    const access = await approved(saved(), { url: "https://api.example.test/v1/a" });
     send.mockRejectedValueOnce(new Error(secret));
     const failure = await call("vault_run_action", access).catch(String);
     expect(failure).toMatch(/could not complete/);
@@ -202,7 +201,7 @@ describe("responses", () => {
 });
 
 it("explains what is missing without opening a request", async () => {
-  const id = shared(null);
+  const id = saved(null);
   await expect(call("vault_request_api", { itemId: id, url: "https://api.example.test/v1/a" })).rejects.toThrow(/Edit details/);
   editVault(store, undefined, "details", { id, revision: store.list()[0]!.updatedAt, details, api: github });
   await expect(call("vault_request_api", { itemId: id, url: "https://evil.test/v1/a" })).rejects.toThrow("https://api.example.test/v1");
@@ -213,7 +212,7 @@ it("explains what is missing without opening a request", async () => {
 });
 
 it("a changed address cancels approvals and only the local editor can change it", async () => {
-  const id = shared();
+  const id = saved();
   const access = await approved(id, { url: "https://api.example.test/v1/a" });
   const update = (api?: unknown) => store.updateDetails(id, details, store.list()[0]!.updatedAt, api);
   update({ url: "https://other.example.test", auth: "bearer" });
@@ -229,29 +228,14 @@ it("a changed address cancels approvals and only the local editor can change it"
   expect(agent.tools().some(tool => /details|address/.test(tool.name))).toBe(false);
 });
 
-it("a one-time share allows one request and names only the approved address", async () => {
-  store.create("Service", "generic", secret, details, github);
-  const share = await call("vault_request_share", { alias: "Service" }) as { requestId: string };
-  const pending = agent.pending()[0]!;
-  agent.share({ requestId: share.requestId, id: pending.itemId, revision: pending.updatedAt, duration: "once" });
-  const { itemId, api } = await call("vault_request_status", share);
-  expect(api).toBe("https://api.example.test/v1");
-  // A malformed request does not spend the one-time handle.
-  await expect(call("vault_request_api", { itemId, url: "https://evil.test/" })).rejects.toThrow();
-  const access = await approved(itemId as string, { url: "https://api.example.test/v1/a" });
-  await expect(call("vault_request_api", { itemId, url: "https://api.example.test/v1/a" })).rejects.toThrow();
-  send.mockResolvedValueOnce(new Response("ok"));
-  expect(await call("vault_run_action", access)).toMatchObject({ status: 200, body: "ok" });
-});
-
-it("stops an active request when access is revoked", async () => {
-  const id = shared();
+it("stops an active request when the key is replaced", async () => {
+  const id = saved();
   const access = await approved(id, { url: "https://api.example.test/v1/a" });
   send.mockImplementationOnce((_url, init) => new Promise((_, reject) => {
     init!.signal!.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
   }));
   const running = call("vault_run_action", access);
-  store.revoke(id, agent.caller);
+  store.rotate(id, "another-key");
   await expect(running).rejects.toThrow("could not complete");
   expect(store.activity()[0]).toMatchObject({ action: "failed", detail: "GET api.example.test/v1/a · stopped" });
 });
@@ -273,7 +257,7 @@ it("refuses an address on logins, authenticators and built-in services", () => {
 describe("activity", () => {
   const log = () => store.activity().map(({ action, detail }) => [action, detail]);
   it("records what each request did without values, bodies or replies", async () => {
-    const id = shared();
+    const id = saved();
     const token = "T0kenLikeSegment1234567890";
     const access = await approved(id, { method: "POST", url: `https://api.example.test/v1/hooks/${token}?email=private%40example.test`,
       headers: { "X-Note": "private-header" }, body: '{"text":"private-body"}' });
@@ -288,7 +272,7 @@ describe("activity", () => {
     for (const text of [secret, token, "private"]) expect(stored).not.toContain(text);
   });
   it("records denied, failed and expired work and address changes", async () => {
-    const id = shared();
+    const id = saved();
     const denied = await call("vault_request_api", { itemId: id, url: "https://api.example.test/v1/a" });
     agent.decide(denied.requestId, false);
     expect(log()[0]).toEqual(["denied", "GET api.example.test/v1/a"]);
@@ -301,20 +285,19 @@ describe("activity", () => {
   });
   it("describes searches without their query", async () => {
     const item = store.create("Search", "brave-search", secret);
-    store.grant(item.id, agent.caller);
-    const { requestId } = await call("vault_request_access", { itemId: item.id, query: "private words" });
+      const { requestId } = await call("vault_request_access", { itemId: item.id, query: "private words" });
     agent.decide(requestId, true);
     send.mockResolvedValueOnce(Response.json({ web: { results: [{ title: "a", url: "https://example.test" }] } }));
     await call("vault_run_action", { requestId });
     expect(log()[0]).toEqual(["success", "Web search · api.search.brave.com · 1 result"]);
   });
   it("reads an index written before details were recorded and rejects unsafe ones", () => {
-    shared();
+    saved();
     const path = join(root, "vault", "index.json");
     const state = JSON.parse(readFileSync(path, "utf8"));
     delete state.events[0].detail;
     writeFileSync(path, JSON.stringify(state));
-    expect(log()[0]).toEqual(["granted", undefined]);
+    expect(log()[0]).toEqual(["created", undefined]);
     for (const detail of ["a\nb", "x".repeat(241), 7]) {
       writeFileSync(path, JSON.stringify({ ...state, events: [{ ...state.events[0], detail }] }));
       expect(() => store.activity()).toThrow("invalid-storage");

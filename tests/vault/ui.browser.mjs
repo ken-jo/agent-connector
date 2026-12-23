@@ -56,7 +56,11 @@ async function fixture(t, { width = 1100, tab = "keys", caller = null } = {}) {
     if (pathname === "/api/vault") {
       if (api.ended) return route.fulfill({ status: 403, json: { error: api.ended } });
       if (api.offline) return route.abort("connectionrefused");
-      return route.fulfill({ json: protection.locked ? { manager: false, protection, waiting: api.waiting } : vault });
+      return route.fulfill({ json: protection.locked ? { manager: false, protection, waiting: api.waiting, open: api.stillOpen || 0 } : vault });
+    }
+    if (pathname === "/api/watch") {
+      if (request.method() === "GET") return route.fulfill({ status: 404, json: {} });
+      return route.fulfill({ json: { ok: true } });
     }
     if (!pathname.startsWith("/api/vault/")) return route.abort();
     const verb = pathname.split("/").pop();
@@ -192,7 +196,7 @@ test("a server-side lock immediately removes private input without a second subm
     provider: "generic", expiresAt: start + 120000, available: true });
   await api.open();
   await page.getByText("Review", { exact: true }).click();
-  assert.equal(await page.locator("#submit").textContent(), "Save privately");
+  assert.equal(await page.locator("#submit").textContent(), "Save credential");
   assert.equal(await page.locator(".check input").count(), 0);
   await page.locator(".key-entry").fill("synthetic");
   api.failure = { status: 423, code: "vault-locked" };
@@ -293,7 +297,7 @@ test("only the first explicit display in the unlocking tab uses the recent devic
   assert.equal(calls, 1);
 });
 
-test("an SSH draft is editable, unshared and missing its password until the user enters it", async t => {
+test("an SSH draft is editable and missing its password until the user enters it", async t => {
   const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
   const prefill = { kind: "ssh-login", host: "dev.example.test", port: 2222, username: "demo",
     tags: ["dev"], scopes: ["read"], expiresOn: "2099-06-01" };
@@ -320,7 +324,7 @@ test("an SSH draft is editable, unshared and missing its password until the user
   await input("Password").fill("fixture-password");
   await page.locator("#submit").click();
   await page.locator("#modal").waitFor({ state: "hidden" });
-  assert.equal(body.share, undefined);
+  assert.deepEqual(body.programs, []);
   assert.deepEqual(body.value.connection,{ host: prefill.host, port: 2022, username: "corrected" });
   assert.equal(body.details.kind, "ssh-login");
   assert.equal(body.value.password, "fixture-password");
@@ -364,37 +368,40 @@ test("credential types replace private fields and accept a local multiline key f
   assert(!JSON.stringify(body).includes("test-password"));
 });
 
-test("a share request opens a private decision for one alias, with no implicit permission", async t => {
-  for (const [label, duration] of [["Allow once", "once"], ["Allow for this session", "session"], ["Deny request", null]]) {
+const runRequest = (vault, start, item) => ({ id: "req", kind: "run", caller: vault.caller, provider: "generic", itemId: item.id, updatedAt: item.updatedAt,
+  alias: item.alias, available: true, expiresAt: start + 300000,
+  run: { program: "psql", path: "/usr/bin/psql", command: "psql -h db.example.test -c 'select count(*) from orders'" } });
+
+test("the first use of a credential shows the program and command, with the wider permission folded", async t => {
+  for (const [label, scope] of [["Allow until Vault locks"], ["Allow for this session", "session"], ["Deny request", null]]) {
     const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
     const item = vault.items[0];
-    item.grants = [];
-    vault.requests = [{ id: "req", kind: "share", caller: vault.caller, provider: item.provider, itemId: item.id,
-      updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000 }];
+    Object.assign(item, { grants: [], provider: "generic", programs: scope === "session" ? ["psql"] : undefined });
+    vault.requests = [runRequest(vault, start, item)];
     let body;
-    await page.route("**/api/vault/" + (duration ? "share" : "deny"), route => {
+    await page.route("**/api/vault/" + (scope === null ? "deny" : "allow"), route => {
       body = route.request().postDataJSON();
       vault.requests = [];
       return route.fulfill({ json: { ok: true } });
     });
     await open();
     const modal = page.getByRole("dialog");
-    await modal.getByText("Share this alias?").waitFor();
-    assert.equal(body, undefined);
-    assert.match(await modal.textContent(), /Research key/);
+    await modal.getByText("Let this session use Research key?").waitFor();
+    assert.equal(await modal.locator("pre.request-note").textContent(), vault.requests[0].run.command);
+    assert.match(await modal.textContent(), /\/usr\/bin\/psql/);
+    assert.equal(/Any program this session runs/.test(await modal.textContent()), scope !== "session");
     assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
     // Every way to end the dialog sits in its footer, in view without scrolling.
-    // Sharing for the session stays folded behind the arrow.
     const shown = () => modal.locator(".buttons button:visible").evaluateAll(all => all.map(b => b.textContent || b.getAttribute("aria-label")));
-    assert.deepEqual(await shown(), ["Deny request", "Allow once", "More ways to allow"]);
+    assert.deepEqual(await shown(), ["Deny request", "Allow until Vault locks", "More ways to allow"]);
     assert.equal(await modal.locator("#fields button").count(), 0);
-    // Enter alone neither allows nor denies. Escape leaves the request waiting.
+    // Enter alone neither allows nor denies.
     assert.equal(await page.evaluate(() => document.activeElement.id), "title");
     await page.keyboard.press("Enter");
     assert.equal(await modal.isVisible(), true);
     assert.equal(body, undefined);
     for (const control of await modal.locator(".buttons button:visible").all()) await assert.doesNotReject(control.click({ trial: true, timeout: 1000 }));
-    if (duration === "session") {
+    if (scope === "session") {
       const more = modal.getByRole("button", { name: "More ways to allow" });
       const choice = modal.getByRole("button", { name: label, exact: true });
       // Opening by keyboard keeps the focus on the arrow, so Enter only folds it again.
@@ -417,69 +424,97 @@ test("a share request opens a private decision for one alias, with no implicit p
     }
     await modal.getByRole("button", { name: label, exact: true }).click();
     await modal.waitFor({ state: "hidden" });
-    assert.deepEqual(body, duration ? { requestId: "req", id: item.id, revision: item.updatedAt, duration } : { requestId: "req" });
+    assert.deepEqual(body, scope === null ? { requestId: "req" } : { requestId: "req", revision: item.updatedAt, ...(scope ? { scope } : {}) });
   }
 });
 
-test("database approval shows the saved destination and exact SQL, submitting only the ticket", async t => {
-  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
-  const item = vault.items[0];
-  Object.assign(item, { alias: "Reports", provider: "generic", kind: "database" });
-  vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: item.provider, itemId: item.id,
-    updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000,
-    task: { action: "db-count", table: "sample" } }];
-  const plan = { protocol: "database", engine: "postgresql", host: "db.example.test", port: 5432, username: "reader",
-    database: "reports", command: 'SELECT COUNT(*) AS total FROM "sample"', local: false };
-  await page.route("**/api/vault/review-action", route => route.fulfill({ json: { ok: true, plan } }));
+test("without a device lock the only choice is the session, and says so", async t => {
+  const { page, vault, start, open, protection } = await fixture(t, { caller: "session-test", tab: "approvals" });
+  Object.assign(protection, { method: null, expiresAt: null });
+  vault.requests = [runRequest(vault, start, vault.items[0])];
   let body;
-  await page.route("**/api/vault/approve", route => {
-    body = route.request().postDataJSON();
-    vault.requests = [];
-    return route.fulfill({ json: { ok: true } });
-  });
+  await page.route("**/api/vault/allow", route => { body = route.request().postDataJSON(); vault.requests = []; return route.fulfill({ json: { ok: true } }); });
   await open();
-  const modal = page.getByRole("dialog");
-  assert.equal(await modal.locator("pre.request-note").textContent(), plan.command);
-  assert.match(await modal.textContent(), /db\.example\.test/);
-  assert.match(await modal.textContent(), /Verified TLS required/);
-  assert.equal(await modal.locator("input").count(), 0);
-  assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
-  assert.equal(body, undefined);
-  await modal.getByRole("button", { name: "Allow once" }).click();
-  await modal.waitFor({ state: "hidden" });
-  assert.deepEqual(body, { requestId: "req" });
+  assert.equal(await page.locator("#more").count(), 0);
+  await page.getByRole("button", { name: "Allow for this session" }).click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.equal(body.scope, "session");
 });
 
-test("a stray Enter never approves a loopback database request", async t => {
+test("a command that its credential refuses offers only a refusal", async t => {
   const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals" });
+  vault.requests = [{ ...runRequest(vault, start, vault.items[0]), available: false }];
+  await open();
+  const modal = page.getByRole("dialog");
+  await modal.getByText("cannot be used by this program").waitFor();
+  assert.deepEqual(await modal.locator(".buttons button:visible").allTextContents(), ["Deny request"]);
+});
+
+test("the user edits the program list an agent asked to extend", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
   const item = vault.items[0];
-  Object.assign(item, { provider: "generic", kind: "database" });
-  vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: item.provider, itemId: item.id,
-    updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000,
-    task: { action: "db-check" } }];
-  const plan = { protocol: "database", engine: "postgresql", host: "127.0.0.1", port: 5432, username: "reader",
-    database: "reports", command: "SELECT 1 AS total", local: true };
-  await page.route("**/api/vault/review-action", route => route.fulfill({ json: { ok: true, plan } }));
+  Object.assign(item, { provider: "generic", programs: ["psql"] });
+  vault.requests = [{ id: "req", kind: "program", program: "node", caller: vault.caller, provider: "generic", itemId: item.id,
+    updatedAt: item.updatedAt, alias: item.alias, available: true, expiresAt: start + 300000 }];
   const bodies = [];
-  await page.route("**/api/vault/approve", route => {
-    bodies.push(route.request().postDataJSON());
+  await page.route("**/api/vault/programs", route => { bodies.push(route.request().postDataJSON()); vault.requests = []; return route.fulfill({ json: { ok: true } }); });
+  await open();
+  const modal = page.getByRole("dialog");
+  await modal.getByText("Let node use Research key?").waitFor();
+  const list = page.getByLabel("Only for program", { exact: true });
+  assert.equal(await list.inputValue(), "psql, node");
+  assert.match(await modal.textContent(), /node runs any script it is given/);
+  // Enter alone changes nothing, neither on the title nor in the field.
+  await page.keyboard.press("Enter");
+  await list.press("Enter");
+  assert.deepEqual(bodies, []);
+  await list.fill("");
+  await modal.getByText("Any program will be able to use this credential.").waitFor();
+  await list.fill("psql --all");
+  await page.locator("#submit").click();
+  assert.deepEqual(bodies, []);
+  await list.fill("psql, node, ");
+  assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.locator("#submit").click();
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(bodies, [{ requestId: "req", revision: item.updatedAt, programs: ["psql", "node"] }]);
+});
+
+test("Manage shows which programs and sessions can use a credential, and revokes one", async t => {
+  const { page, vault, open } = await fixture(t, { caller: "session-test" });
+  const item = vault.items[0];
+  Object.assign(item, { provider: "generic", programs: ["psql", "pg_dump"] });
+  vault.open = { [item.id]: "session" };
+  let body;
+  await page.route("**/api/vault/revoke", route => {
+    body = route.request().postDataJSON();
+    item.grants = []; vault.open = {};
     return route.fulfill({ json: { ok: true } });
   });
   await open();
-  const modal = page.getByRole("dialog");
-  await modal.locator("input[type=checkbox]").waitFor();
-  assert.equal(await page.evaluate(() => document.activeElement.id), "title");
-  await page.keyboard.press("Enter");
-  assert.equal(await modal.isVisible(), true);
-  await modal.getByRole("button", { name: "Close and decide later" }).click();
-  await modal.waitFor({ state: "hidden" });
-  assert.deepEqual(bodies, []);
-  assert.equal(await page.getByRole("button", { name: "Review" }).count(), 1);
-  await page.getByRole("button", { name: "Review" }).click();
-  await modal.locator("input[type=checkbox]").check();
-  await modal.getByRole("button", { name: "Allow once" }).click();
-  await modal.waitFor({ state: "hidden" });
-  assert.deepEqual(bodies, [{ requestId: "req", localPlaintext: true }]);
+  await page.getByText("psql, pg_dump").waitFor();
+  await page.getByText("Open for this session").waitFor();
+  await page.getByRole("button", { name: "Manage Research key" }).click();
+  await page.getByText("until it ends, even after the automatic lock").waitFor();
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.deepEqual(body, { id: item.id, caller: "session-test" });
+  await page.getByRole("button", { name: "Manage Research key" }).click();
+  await page.getByText("The first use asks you.").waitFor();
+});
+
+test("the locked screen says which access is left and closes it", async t => {
+  const api = await fixture(t);
+  const { page, protection, open } = api;
+  Object.assign(protection, { locked: true, expiresAt: null });
+  api.stillOpen = 1;
+  await open();
+  await page.getByText("1 credential stays open for this agent session.").waitFor();
+  api.stillOpen = 0;
+  await page.locator("#lock-rest").click();
+  await page.locator("#still-open").waitFor({ state: "hidden" });
+  assert.deepEqual(api.requests, ["lock"]);
+  await assertClean(page);
 });
 
 test("a key for any service gets an address and sending method the user can edit", async t => {
@@ -650,4 +685,67 @@ test("the locked screen counts down a waiting request apart from the lock timer"
   await page.getByText("The agent request expired. Ask the agent to send it again.").waitFor();
   assert.equal(await page.locator("#unlock").isEnabled(), true);
   await assertClean(page);
+});
+
+test("a GET can be allowed for the session only from the folded choice, with its limits in view", async t => {
+  for (const [method, sessionScope] of [["GET", "https://api.example.test/v1"], ["GET", undefined], ["POST", undefined]]) {
+    const { page, vault, start, open } = await fixture(t, { caller: "session-test", tab: "approvals", width: 320 });
+    const item = vault.items[0];
+    Object.assign(item, { provider: "generic", api: { url: "https://api.example.test/v1", auth: "bearer" } });
+    vault.requests = [{ id: "req", kind: "access", caller: vault.caller, provider: "generic", itemId: item.id, updatedAt: item.updatedAt,
+      alias: item.alias, available: true, expiresAt: start + 300000, sendsKeyAs: "Authorization: Bearer ••••", sessionScope,
+      http: { method, url: "https://api.example.test/v1/items", headers: {} } }];
+    const bodies = [];
+    await page.route("**/api/vault/approve", route => {
+      bodies.push(route.request().postDataJSON());
+      vault.requests = [];
+      return route.fulfill({ json: { ok: true } });
+    });
+    await open();
+    const modal = page.getByRole("dialog");
+    await modal.getByText("Allow request to api.example.test?").waitFor();
+    if (!sessionScope) {
+      assert.equal(await page.locator("#more").count(), 0);
+      continue;
+    }
+    assert.match(await modal.textContent(), /every GET with this key under https:\/\/api\.example\.test\/v1/);
+    await page.keyboard.press("Enter");
+    await page.locator("#more").click();
+    assert.equal(await page.locator("#more-choice").textContent(), "Allow GET for this session");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(bodies, []);
+    assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.locator("#more").click();
+    await page.locator("#more-choice").click();
+    await modal.waitFor({ state: "hidden" });
+    assert.deepEqual(bodies, [{ requestId: "req", scope: "session" }]);
+  }
+});
+
+test("an active GET allowance is visible, can be stopped and is marked in activity", async t => {
+  const { page, vault, start, open } = await fixture(t, { caller: "session-test" });
+  const item = vault.items[0];
+  Object.assign(item, { provider: "generic", api: { url: "https://api.example.test/v1", auth: "bearer" } });
+  vault.reads = [item.id];
+  const event = { at: new Date(start).toISOString(), id: item.id, caller: vault.caller, via: "session" };
+  vault.activity = [{ ...event, action: "success", detail: "GET api.example.test/v1/a · HTTP 200" },
+    { ...event, action: "approved", detail: "GET under api.example.test/v1" }];
+  let body;
+  await page.route("**/api/vault/stop-reads", route => {
+    body = route.request().postDataJSON();
+    vault.reads = [];
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open();
+  await page.getByText("GET allowed for this session").waitFor();
+  await page.getByRole("button", { name: "Manage Research key" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.locator("#modal").waitFor({ state: "hidden" });
+  assert.deepEqual(body, { id: item.id });
+  await page.getByText("GET allowed for this session").waitFor({ state: "hidden" });
+  await page.locator('a[href="#activity"]').click();
+  await page.getByText("Completed under session allowance").waitFor();
+  await page.getByText("GET allowed for session").waitFor();
+  await page.locator("#search").fill("session allowance");
+  assert.equal(await page.locator(".item.activity").count(), 1);
 });

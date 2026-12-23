@@ -2,8 +2,9 @@ import { isIP } from "node:net";
 import { apiSchema, parseApi } from "./api.js";
 import { validDetails, type KeyDetails } from "./details.js";
 import { VaultError } from "./protection.js";
-import { fingerprintValid } from "./remote.js";
+import { validPrograms } from "./programs.js";
 
+const fingerprintValid = (value: unknown) => typeof value === "string" && /^SHA256:[A-Za-z0-9+/]{43}$/.test(value);
 const engines = ["postgresql", "mysql", "mariadb", "sqlserver", "mongodb", "redis", "oracle", "other"];
 const text = (maxLength: number) => ({ type: "string", maxLength, minLength: 1 });
 export const prefillSchema = {
@@ -15,6 +16,7 @@ export const prefillSchema = {
     url: { ...text(512), description: "HTTP(S) URL without credentials, query or fragment." },
     engine: { type: "string", enum: engines }, database: text(128),
     api: apiSchema,
+    programs: { type: "array", items: text(64), maxItems: 12, description: "The only programs that should use this credential, for example [\"psql\"]. Names without paths or arguments." },
     expiresOn: { type: "string", format: "date" },
     tags: { type: "array", items: text(48), maxItems: 12 },
     scopes: { type: "array", items: text(48), maxItems: 12 },
@@ -60,8 +62,9 @@ function connection(kind: string, data: unknown, partial: boolean) {
 
 export function validatePrefill(data: unknown, provider: string) {
   if (!record(data)) invalid();
-  const { kind, expiresOn, tags = [], scopes = [], api, ...suggestions } = data;
+  const { kind, expiresOn, tags = [], scopes = [], api, programs = [], ...suggestions } = data;
   if (typeof kind !== "string" || !validDetails({ kind, tags, scopes, expiresOn })) invalid();
+  if (!validPrograms(programs)) invalid();
   if (isLogin(kind) && provider !== "generic") invalid();
   if (api !== undefined) {
     if (isLogin(kind) || provider !== "generic") invalid();

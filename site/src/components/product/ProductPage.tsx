@@ -156,7 +156,7 @@ function Vault() {
         <div className="ac-copy">
           <Breadcrumb title="Agent Vault" />
           <h1>Keep API keys<br /><em>out of chat.</em></h1>
-          <p>Save keys on your computer. Let agents find a shared alias and ask for a search without seeing the key itself.</p>
+          <p>Save keys on your computer. Agents run their own commands with them, and the key itself stays out of the conversation.</p>
           <div className="ac-actions">
             <a className="ac-button primary" href="#start">Start locally <ArrowRight aria-hidden="true" /></a>
             <Link className="ac-button" to="/users/mcp?server=vault">Set up Vault MCP</Link>
@@ -166,8 +166,8 @@ function Vault() {
       </section>
       <Steps items={[
         { title: "Store privately", body: "Enter the key in a local masked field or a private terminal. Vault stores it in macOS Keychain, Linux Secret Service or Windows Credential Manager.", to: "/docs/user/vault#vault-terminal", link: "Terminal input" },
-        { title: "Review each alias", body: "When an agent requests an alias, allow it once, allow it for this session or deny it. Locking Vault ends session sharing.", to: "/users/mcp?server=vault", link: "Connect Vault" },
-        { title: "Review each request", body: "Use an API key with any HTTPS service you approve. Check the exact request in your local browser each time. Approval expires after five minutes. Activity shows what was done.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
+        { title: "Allow a key once per session", body: "The first time a session uses a key, you see the program and command. Later commands do not ask. You can limit a key to programs such as psql.", to: "/docs/user/vault#vault-run", link: "Run commands" },
+        { title: "Review API requests", body: "Use an API key with any HTTPS service you approve. Check the exact request in your local browser, or allow GET requests for the session. Writes always need a review. Approval expires after five minutes. Activity shows what was done.", to: "/docs/user/vault#vault-approvals", link: "How approval works" },
       ]} />
       <LaunchApp command="vault" />
     </div>
@@ -196,7 +196,7 @@ function Mcp() {
         <div className="ac-example" aria-live="polite">
           <strong>{vault ? "Private key requests" : "Read-only workspace summaries"}</strong>
           <p>{vault
-            ? "Your agent can request a save, find shared aliases and request an API call or a search. Use the local browser window opened by this session to share aliases and approve each action."
+            ? "Your agent can request a save, find aliases, run commands with a key you allow and request an API call. Use the local browser window opened by this session to answer."
             : "Your agent can inspect tool names, configuration issues and usage totals. Manager has no access to Vault entries."}</p>
         </div>
         <h2>1. Build once</h2>

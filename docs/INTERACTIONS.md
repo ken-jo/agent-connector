@@ -47,7 +47,7 @@ and restart the host after rebuilding. On a form-capable connection:
   surface. If no local receiver is active, Vault opens the browser. A host
   without forms returns `unavailable` for the interactive choice. A connector
   can still specify `generic` or `brave-search` directly.
-* Vault alias sharing and one-time Brave Search authorization remain in the
+* Vault permissions and one-time API and Brave Search approvals remain in the
   trusted local Vault window. A client can synthesize a form response. Never
   use a form as proof that a person authorized a sensitive operation.
 
