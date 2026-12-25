@@ -12,6 +12,8 @@ coverage/
 archive-*/
 *.tar.gz
 *.tgz
+# The Agent Vault build this package ships. See vendor/README.md.
+!vendor/*.tgz
 *.vsix
 .crush/
 

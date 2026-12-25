@@ -14,6 +14,7 @@
 
 ### Changed
 
+- Agent Vault is now developed in its own repository. The `vault` and `vault-mcp` commands, saved keys and settings stay the same, and Agent Connector still includes Vault with nothing extra to install.
 - Agent Vault keeps one browser tab per session. Requests appear in the tab in view, a hidden tab is replaced, and tabs close when their request or session ends. Before, each request opened another tab.
 - Agents can find the alias of every saved credential. Using one still needs your permission. The Private and Discoverable setting and `vault_request_share` are gone.
 - Install names each environment variable that ends up as plain text in a host config, and creates such a config readable only by the user. Existing files keep their mode.

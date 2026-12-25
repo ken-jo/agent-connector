@@ -2,11 +2,11 @@ import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 import { canOpenBrowser, openBrowser } from "../../core/oauth/browser.js";
 import { fail, print } from "../app.js";
-import { projectPath, startLocal } from "../../local/server.js";
+import { projectPath, startManager } from "../../local/server.js";
 
 export async function runLocal(mode: "manager" | "manager-mcp" | "vault" | "vault-mcp", argv: string[]) {
   if (mode === "vault" || mode === "vault-mcp") {
-    const { runVault } = await import("../../vault/command.js");
+    const { runVault } = await import("@ken-jo/agent-vault/embed");
     return runVault(mode === "vault" ? argv : ["mcp", ...argv], { print, fail });
   }
   const { values } = parseArgs({ args: argv, options: {
@@ -23,7 +23,7 @@ export async function runLocal(mode: "manager" | "manager-mcp" | "vault" | "vaul
     await runManagerMcp(project);
     return 0;
   }
-  const app = await startLocal({ mode, project, open: canOpenBrowser() ? openBrowser : undefined });
+  const app = await startManager({ project, open: canOpenBrowser() ? openBrowser : undefined });
   print("Local Harness Manager · Keep this private link in your browser. Ctrl+C to stop.");
   if (!values["no-open"] && canOpenBrowser()) {
     try { await openBrowser(app.url); return 0; }
